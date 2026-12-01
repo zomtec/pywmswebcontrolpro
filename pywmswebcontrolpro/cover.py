@@ -8,6 +8,7 @@ the one before.
 """
 
 import asyncio
+import math
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -26,9 +27,11 @@ if TYPE_CHECKING:
 class Cover:
     """A drive action of a destination and, for a slat drive, its rotation.
 
-    Every command returns the delay in seconds until the status should be
-    requested to check the result. A command that the hub rejects raises a
-    WebControlProError and leaves the model unchanged.
+    Units are those of the hub: the percentage of the drive is 0 open and 100
+    closed, the rotation is in degrees. Every command returns the delay in
+    seconds until the status should be requested to check the result. A
+    command that the hub rejects raises a WebControlProError and leaves the
+    model unchanged.
     """
 
     def __init__(
@@ -56,57 +59,54 @@ class Cover:
         return self._drive.model
 
     def advance(self) -> bool:
-        """Move the displayed position to now, True if a drive ended with it."""
+        """Move the displayed percentage to now, True if a drive ended with it."""
         return self.model.advance(monotonic())
 
-    def apply_measurement(self, position: int | None, tilt: int | None) -> Measurement:
-        """Take over a measured position or tilt unless a drive is running."""
-        return self._drive.apply_measurement(monotonic(), position, tilt)
+    def apply_measurement(
+        self, percentage: float | None, rotation: int | None
+    ) -> Measurement:
+        """Take over a measured percentage or rotation unless a drive is running."""
+        return self._drive.apply_measurement(monotonic(), percentage, rotation)
 
-    async def move(self, position: float, tilt: int | None = None) -> float:
-        """Drive to a position (0 closed, 100 open) and, if given, turn to a tilt.
+    async def move(self, percentage: float, rotation: float | None = None) -> float:
+        """Drive to a percentage (0 open, 100 closed) and, if given, turn the slats.
 
-        Without a tilt, a slat drive sends the first of these rotations: the
-        one sent within combine_window, tilt 0 when it closes and tilt 100
-        when it opens like the hub does, the one of the running drive. A tilt
-        for a cover without rotation raises NotImplementedError.
+        Without a rotation, a slat drive sends the first of these: the
+        rotation sent within combine_window, the minimum rotation when it
+        opens fully and the maximum when it closes fully like the hub does,
+        the rotation of the running drive. A rotation for a drive without
+        slats raises NotImplementedError.
         """
         async with self._lock:
-            rotation: int | None = None
+            turn: int | None = None
             remember = False
-            if tilt is not None or self._rotation is not None:
-                rotation, tilt, remember = self._rotation_for_move(position, tilt)
-            return await self._move(position, tilt, rotation, remember)
+            if rotation is not None:
+                self._require_rotation()
+                turn, remember = round(rotation), True
+            elif self._rotation is not None:
+                turn = self._rotation_for_move(percentage)
+            return await self._move(percentage, turn, remember)
 
     async def open(self) -> float:
-        """Open the cover."""
-        return await self.move(100)
-
-    async def close(self) -> float:
-        """Close the cover."""
+        """Open the cover, drive to 0 %."""
         return await self.move(0)
 
-    async def set_tilt(self, tilt: int) -> float:
-        """Turn the slats to a tilt (0 closed, 100 open)."""
-        rotation = self._require_rotation()
-        return await self._turn(rotation.tilt_to_rotation(tilt), tilt)
+    async def close(self) -> float:
+        """Close the cover, drive to 100 %."""
+        return await self.move(100)
 
     async def set_rotation(self, rotation: float) -> float:
-        """Turn the slats to a rotation of the hub in degrees."""
-        action = self._require_rotation()
-        value = round(rotation)
-        return await self._turn(value, action.rotation_to_tilt(value))
+        """Turn the slats to a rotation in degrees."""
+        self._require_rotation()
+        return await self._turn(round(rotation))
 
-    async def open_tilt(self) -> float:
-        """Turn the slats to the open tilt of the rotation limits in use."""
-        rotation = self._require_rotation()
-        return await self._turn(rotation.open_rotation, rotation.open_tilt)
+    async def open_slats(self) -> float:
+        """Turn the slats to the open rotation of the limits in use."""
+        return await self._turn(self._require_rotation().open_rotation)
 
-    async def close_tilt(self) -> float:
-        """Turn the slats to the first closed tilt of the rotation limits in use."""
-        rotation = self._require_rotation()
-        tilt = rotation.closed_tilts[0]
-        return await self._turn(rotation.tilt_to_rotation(tilt), tilt)
+    async def close_slats(self) -> float:
+        """Turn the slats to the first closed rotation of the limits in use."""
+        return await self._turn(self._require_rotation().closed_rotations[0])
 
     async def stop(self) -> float:
         """Stop the drive and the rotation, the hub has one stop for both."""
@@ -127,55 +127,51 @@ class Cover:
             raise NotImplementedError(f"{self._drive} of {self._dest} cannot rotate")
         return self._rotation
 
-    def _rotation_for_move(
-        self, position: float, tilt: int | None
-    ) -> tuple[int | None, int | None, bool]:
-        """Return the rotation and tilt to send with a drive, and if it is the user's."""
-        rotation = self._require_rotation()
-        if tilt is not None:
-            return rotation.tilt_to_rotation(tilt), tilt, True
-        if recent := self.model.recent_rotation(monotonic()):
-            return *recent, False
-        if position in (0, 100):
-            end_tilt = int(position)
-            return rotation.tilt_to_rotation(end_tilt), end_tilt, False
-        if pending := self.model.pending_rotation:
-            return *pending, False
-        return None, None, False
+    def _rotation_for_move(self, percentage: float) -> int | None:
+        """Return the rotation to send with a drive that brings none."""
+        if (recent := self.model.recent_rotation(monotonic())) is not None:
+            return recent
+        minimum, maximum = self._require_rotation().rotation_range
+        if percentage == 0:
+            return math.floor(minimum + 0.5)
+        if percentage == 100:
+            return math.floor(maximum + 0.5)
+        return self.model.pending_rotation
 
     async def _move(
-        self, position: float, tilt: int | None, rotation: int | None, remember: bool
+        self, percentage: float, rotation: int | None, remember: bool
     ) -> float:
-        await self._send(position, rotation)
+        await self._send(percentage, rotation)
         now = monotonic()
         delay = self._drive.start_move(
             now,
-            position,
-            tilt,
-            rotation=rotation,
-            slats=self._rotation is not None,
+            percentage,
+            rotation,
+            rotation_range=(
+                None if self._rotation is None else self._rotation.rotation_range
+            ),
         )
-        if remember and rotation is not None and tilt is not None:
-            self.model.remember_rotation(now, rotation, tilt)
+        if remember and rotation is not None:
+            self.model.remember_rotation(now, rotation)
         await self._drive.sync()
         return delay
 
-    async def _turn(self, rotation: int, tilt: int) -> float:
+    async def _turn(self, rotation: int) -> float:
         async with self._lock:
             target = self.model.drive_target
             if target is not None and self.model.drive_running(monotonic()):
-                return await self._move(target, tilt, rotation, True)
+                return await self._move(target, rotation, True)
             await self._send(None, rotation)
             now = monotonic()
-            delay = self.model.set_tilt(now, tilt)
-            self.model.remember_rotation(now, rotation, tilt)
+            delay = self.model.set_rotation(now, rotation)
+            self.model.remember_rotation(now, rotation)
             await self._drive.sync()
             return delay
 
-    async def _send(self, position: float | None, rotation: int | None) -> None:
+    async def _send(self, percentage: float | None, rotation: int | None) -> None:
         actions = ActionList(self._dest._control)
-        if position is not None:
-            actions += self._drive.prep(percentage=round(100 - position))
+        if percentage is not None:
+            actions += self._drive.prep(percentage=round(percentage))
         if rotation is not None:
             actions += self._require_rotation().prep(rotation=rotation)
         await actions()

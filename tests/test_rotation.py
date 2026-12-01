@@ -1,4 +1,4 @@
-"""Tests of the rotation limits and the conversion between rotation and tilt."""
+"""Tests of the rotation limits and the open and closed rotations of slats."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -11,14 +11,7 @@ from pywmswebcontrolpro.const import (
     WMS_WebControl_pro_API_actionDescription,
     WMS_WebControl_pro_API_actionType,
 )
-from pywmswebcontrolpro.travel import (
-    closed_tilts,
-    open_rotation,
-    open_tilt,
-    rotation_to_tilt,
-    tilt_angles,
-    tilt_to_rotation,
-)
+from pywmswebcontrolpro.travel import closed_rotations, open_rotation
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import FakeGateway, stored_settings
@@ -94,32 +87,6 @@ async def rotate_action(
     return control.dests[SLAT_DEST_ID].actions[ROTATE_ID]
 
 
-@pytest.mark.parametrize(
-    ("rotation", "tilt"),
-    [(-75, 100), (-38, 75), (0, 50), (38, 25), (75, 0), (-127, 100), (127, 0)],
-)
-def test_rotation_to_tilt_is_linear_and_limited(rotation: int, tilt: int) -> None:
-    """The minimum rotation is tilt 100, values beyond the limits are cut."""
-    assert rotation_to_tilt(rotation, -75, 75) == tilt
-
-
-@pytest.mark.parametrize(
-    ("tilt", "rotation"),
-    [(100, -75), (75, -37), (50, 0), (25, 38), (0, 75), (120, -75), (-5, 75)],
-)
-def test_tilt_to_rotation_stays_within_the_limits(tilt: int, rotation: int) -> None:
-    """Tilt 100 is the minimum rotation and the result is a whole number."""
-    result = tilt_to_rotation(tilt, -75, 75)
-
-    assert result == rotation
-    assert isinstance(result, int)
-
-
-def test_rotation_to_tilt_without_a_range() -> None:
-    """A range without width has no tilt."""
-    assert rotation_to_tilt(0, 0, 0) == 0
-
-
 async def test_limits_of_the_firmware_bug_are_replaced(
     make_control: ControlFactory, gateway: FakeGateway
 ) -> None:
@@ -128,9 +95,6 @@ async def test_limits_of_the_firmware_bug_are_replaced(
 
     assert action.reported_rotation_range == (-127, 127)
     assert action.rotation_range == (-75, 75)
-    assert action.tilt_to_rotation(100) == -75
-    assert action.tilt_to_rotation(0) == 75
-    assert action.rotation_to_tilt(75) == 0
 
 
 async def test_other_limits_of_the_hub_are_used_unchanged(
@@ -220,117 +184,75 @@ async def test_rotation_range_can_be_set_and_reset(
 
 
 @pytest.mark.parametrize(
-    ("minimum", "maximum", "rotation", "tilt"),
+    ("minimum", "maximum", "rotation"),
     [
-        (-75, 75, 0, 50),
-        (-90, 90, 0, 50),
-        (-75, 78, 0, 51),
-        (-60, 80, 0, 57),
-        (-75, 0, 0, 0),
-        (0, 75, 0, 100),
-        (10, 75, 10, 100),
-        (-75, -10, -10, 0),
-        (-74.6, 74.4, 0, 50),
+        (-75, 75, 0),
+        (-90, 90, 0),
+        (-75, 0, 0),
+        (0, 75, 0),
+        (10, 75, 10),
+        (-75, -10, -10),
+        (-74.6, 74.4, 0),
     ],
 )
 def test_open_position_is_the_rotation_closest_to_zero(
-    minimum: float, maximum: float, rotation: int, tilt: int
+    minimum: float, maximum: float, rotation: int
 ) -> None:
     """Horizontal slats let the most light through, else the nearest limit."""
     assert open_rotation(minimum, maximum) == rotation
-    assert open_tilt(minimum, maximum) == tilt
 
 
 @pytest.mark.parametrize(
     ("minimum", "maximum", "closed"),
     [
-        (-75, 75, [0, 100]),
-        (-75, 78, [0]),
-        (-74.6, 74.4, [100]),
-        (-90, 90, [0, 100]),
-        (-60, 80, [0]),
-        (-100, 50, [100]),
-        (-50, 100, [0]),
-        (-75, 0, [100]),
-        (10, 75, [0]),
-        (-75, -10, [100]),
-        (0, 0, [100]),
+        (-75, 75, [75, -75]),
+        (-75, 78, [78]),
+        (-74.6, 74.4, [-75]),
+        (-90, 90, [90, -90]),
+        (-60, 80, [80]),
+        (-100, 50, [-100]),
+        (-50, 100, [100]),
+        (-75, 0, [-75]),
+        (10, 75, [75]),
+        (-75, -10, [-75]),
+        (0, 0, [0]),
     ],
 )
 def test_closed_is_the_flattest_end(
     minimum: float, maximum: float, closed: list[int]
 ) -> None:
-    """The flattest end closes, tilt 0 first, never the open end."""
-    assert closed_tilts(minimum, maximum) == closed
+    """The flattest end closes, the maximum first, never the open end."""
+    assert closed_rotations(minimum, maximum) == closed
 
 
-@pytest.mark.parametrize(
-    ("minimum", "maximum", "angles"),
-    [
-        (-75, 75, (75, -75)),
-        (-60, 80, (80, -60)),
-        (-74.6, 74.4, (74, -75)),
-        (-127, 127, (90, -90)),
-        (-75, 0, (0, -75)),
-        (0, 0, None),
-        (10, 5, None),
-        (-0.4, 0.4, None),
-        (91, 127, None),
-    ],
-)
-def test_tilt_angles_follow_the_limits(
-    minimum: float, maximum: float, angles: tuple[int, int] | None
-) -> None:
-    """Tilt 0 is the maximum rotation, the angles are whole degrees within 90."""
-    assert tilt_angles(minimum, maximum) == angles
-
-
-async def test_tilt_model_uses_the_limits_of_the_workaround(
+async def test_slats_use_the_limits_of_the_workaround(
     make_control: ControlFactory, gateway: FakeGateway
 ) -> None:
     """With the limits -127 and 127 of the firmware bug, -75 and 75 are used."""
     action = await rotate_action(make_control, gateway, slat_config())
 
     assert action.open_rotation == 0
-    assert action.open_tilt == 50
-    assert action.closed_tilts == [0, 100]
-    assert action.tilt_angles == (75, -75)
+    assert action.closed_rotations == [75, -75]
 
 
-async def test_tilt_model_uses_other_limits_of_the_hub(
-    make_control: ControlFactory, gateway: FakeGateway
-) -> None:
-    """A firmware with correct limits needs no workaround."""
-    action = await rotate_action(make_control, gateway, slat_config(-90, 90))
-
-    assert action.tilt_angles == (90, -90)
-    assert action.open_tilt == 50
-
-
-async def test_tilt_model_follows_learned_and_set_limits(
+async def test_slats_follow_learned_and_set_limits(
     make_control: ControlFactory, gateway: FakeGateway, tmp_path: Path
 ) -> None:
-    """Learning, overwriting and resetting the limits change the tilt model."""
+    """Learning, overwriting and resetting the limits change open and closed."""
     action = await rotate_action(make_control, gateway, slat_config(), tmp_path)
     gateway.status_answers = [status_rotation(78)]
     await action._dest.refresh()
 
-    assert action.tilt_angles == (78, -75)
-    assert action.open_tilt == 51
-    assert action.closed_tilts == [0]
+    assert action.closed_rotations == [78]
 
-    await action.set_rotation_range(minimum=-60, maximum=80)
+    await action.set_rotation_range(minimum=-100, maximum=80)
 
-    assert action.tilt_angles == (80, -60)
-    assert (action.open_rotation, action.open_tilt) == (0, 57)
-    assert action.closed_tilts == [0]
+    assert (action.open_rotation, action.closed_rotations) == (0, [-100])
 
-    await action.set_rotation_range(maximum=0)
+    await action.set_rotation_range(minimum=-60, maximum=0)
 
-    assert action.tilt_angles == (0, -60)
-    assert (action.open_tilt, action.closed_tilts) == (0, [100])
+    assert (action.open_rotation, action.closed_rotations) == (0, [-60])
 
     await action.reset_rotation_range()
 
-    assert action.tilt_angles == (75, -75)
-    assert action.closed_tilts == [0, 100]
+    assert action.closed_rotations == [75, -75]

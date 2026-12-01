@@ -130,12 +130,12 @@ async def cover(control: WebControlPro, clock: Clock) -> Cover:
     cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
     for direction in TravelDirection:
         await cover.drive.set_travel_time(direction, TRAVEL_TIME)
-    cover.drive.apply_measurement(clock(), 0, 0)
+    cover.apply_measurement(100, 75)
     return cover
 
 
 def drive(percentage: int) -> dict[str, Any]:
-    """Return the action that drives the slat drive to a WMS percentage."""
+    """Return the action that drives the slat drive to a percentage."""
     return {
         "destinationId": SLAT_DEST_ID,
         "actionId": DRIVE_ID,
@@ -160,31 +160,31 @@ def commands(gateway: FakeGateway) -> list[list[dict[str, Any]]]:
 async def test_rotation_during_a_drive_is_sent_with_the_drive(
     cover: Cover, gateway: FakeGateway, clock: Clock, tmp_path: Path
 ) -> None:
-    await cover.move(60)
+    await cover.move(40)
     clock.at(10)
 
-    delay = await cover.set_tilt(50)
+    delay = await cover.set_rotation(0)
 
     assert commands(gateway) == [[drive(40)], [drive(40), rotate(0)]]
     assert cover.model.is_opening
-    assert cover.model.tilt == 100
+    assert cover.model.rotation == -75
     assert delay == pytest.approx(14 + 2)
-    assert stored_state(tmp_path, SLAT_DEST_ID)[str(DRIVE_ID)]["target_tilt"] == 50
+    assert stored_state(tmp_path, SLAT_DEST_ID)[str(DRIVE_ID)]["target_rotation"] == 0
     clock.at(24)
     assert cover.advance() is True
-    assert cover.model.tilt == 50
+    assert cover.model.rotation == 0
 
 
 async def test_rotation_after_the_drive_is_sent_alone(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:
-    await cover.move(60)
+    await cover.move(40)
     clock.at(30)
 
-    delay = await cover.set_tilt(50)
+    delay = await cover.set_rotation(0)
 
     assert commands(gateway)[-1] == [rotate(0)]
-    assert cover.model.tilt == 50
+    assert cover.model.rotation == 0
     assert delay == 5.0
 
 
@@ -207,13 +207,13 @@ async def test_rotation_soon_after_the_drive_is_sent_with_the_drive(
 ) -> None:
     for direction in TravelDirection:
         await cover.drive.set_travel_time(direction, travel_time)
-    await cover.move(60)
+    await cover.move(40)
     clock.at(later)
 
-    await cover.set_tilt(50)
+    await cover.set_rotation(0)
 
     assert commands(gateway)[-1] == expected
-    assert cover.model.tilt == 50
+    assert cover.model.rotation == 0
 
 
 @pytest.mark.parametrize(
@@ -227,36 +227,38 @@ async def test_drive_soon_after_a_rotation_repeats_the_rotation(
     later: float,
     expected: list[dict[str, Any]],
 ) -> None:
-    await cover.set_tilt(20)
-    # The rotation that was sent is repeated, not the tilt with new limits.
-    await cover.rotation.set_rotation_range(minimum=-60, maximum=60)
+    await cover.set_rotation(45)
     clock.at(later)
 
-    await cover.move(60)
+    await cover.move(40)
 
     assert commands(gateway) == [[rotate(45)], expected]
 
 
 @pytest.mark.parametrize(
-    ("command", "position", "rotation"),
+    ("command", "percentage", "rotation"),
     [("open", 0, -75), ("close", 100, 75)],
 )
 async def test_open_and_close_turn_the_slats_like_the_hub(
-    cover: Cover, gateway: FakeGateway, command: str, position: int, rotation: int
+    cover: Cover,
+    gateway: FakeGateway,
+    command: str,
+    percentage: int,
+    rotation: int,
 ) -> None:
-    cover.drive.apply_measurement(START, 50, 50)
+    cover.apply_measurement(50, 0)
 
     await getattr(cover, command)()
 
-    assert commands(gateway) == [[drive(position), rotate(rotation)]]
+    assert commands(gateway) == [[drive(percentage), rotate(rotation)]]
 
 
 @pytest.mark.parametrize("command", ["open", "close"])
 async def test_open_and_close_soon_after_a_rotation_keep_the_rotation(
     cover: Cover, gateway: FakeGateway, clock: Clock, command: str
 ) -> None:
-    cover.drive.apply_measurement(START, 50, 50)
-    await cover.set_tilt(20)
+    cover.apply_measurement(50, 0)
+    await cover.set_rotation(45)
     clock.at(1)
 
     await getattr(cover, command)()
@@ -264,16 +266,16 @@ async def test_open_and_close_soon_after_a_rotation_keep_the_rotation(
     assert commands(gateway)[-1][1] == rotate(45)
     clock.at(100)
     cover.advance()
-    assert cover.model.tilt == 20
+    assert cover.model.rotation == 45
 
 
 async def test_new_drive_during_a_drive_keeps_its_rotation(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:
-    await cover.move(30, tilt=50)
+    await cover.move(70, rotation=0)
     clock.at(5)
 
-    await cover.move(60)
+    await cover.move(40)
 
     assert commands(gateway) == [
         [drive(70), rotate(0)],
@@ -281,15 +283,15 @@ async def test_new_drive_during_a_drive_keeps_its_rotation(
     ]
 
 
-async def test_stop_keeps_the_tilt_and_forgets_drive_and_rotation(
+async def test_stop_keeps_the_rotation_and_forgets_drive_and_rotation(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:
-    await cover.move(60, tilt=50)
+    await cover.move(40, rotation=0)
     clock.at(10)
 
     await cover.stop()
-    assert cover.model.tilt == 100
-    await cover.move(80)
+    assert cover.model.rotation == -75
+    await cover.move(20)
 
     stop_request = gateway.requests[-2]
     assert stop_request["responseType"] == 1
@@ -300,11 +302,11 @@ async def test_stop_keeps_the_tilt_and_forgets_drive_and_rotation(
 async def test_rotation_after_a_stop_is_sent_alone(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:
-    await cover.move(60)
+    await cover.move(40)
     clock.at(0.2)
     await cover.stop()
 
-    await cover.set_tilt(50)
+    await cover.set_rotation(0)
 
     assert commands(gateway)[-1] == [rotate(0)]
 
@@ -312,12 +314,12 @@ async def test_rotation_after_a_stop_is_sent_alone(
 async def test_rejected_combined_command_keeps_the_running_drive(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:
-    await cover.move(60)
+    await cover.move(40)
     clock.at(10)
     gateway.command_answer = {"errors": [ERROR_RADIO_BUSY]}
 
     with pytest.raises(WebControlProCommandError):
-        await cover.set_tilt(50)
+        await cover.set_rotation(0)
 
     assert cover.model.is_opening
     assert cover.model.pending_rotation is None
@@ -329,11 +331,11 @@ async def test_rejected_rotation_is_not_repeated(
 ) -> None:
     gateway.command_answer = {"errors": [ERROR_RADIO_BUSY]}
     with pytest.raises(WebControlProCommandError):
-        await cover.set_tilt(50)
+        await cover.set_rotation(0)
     gateway.command_answer = {"status": 0}
     clock.at(1)
 
-    await cover.move(60)
+    await cover.move(40)
 
     assert commands(gateway)[-1] == [drive(40)]
 
@@ -343,11 +345,11 @@ async def test_rejected_drive_does_not_take_a_rotation_along(
 ) -> None:
     gateway.command_answer = {"errors": [ERROR_RADIO_BUSY]}
     with pytest.raises(WebControlProCommandError):
-        await cover.move(60)
+        await cover.move(40)
     gateway.command_answer = {"status": 0}
     clock.at(0.1)
 
-    await cover.set_tilt(50)
+    await cover.set_rotation(0)
 
     assert commands(gateway)[-1] == [rotate(0)]
     assert not cover.model.is_travelling
@@ -358,40 +360,44 @@ async def test_commands_of_one_destination_wait_for_each_other(
 ) -> None:
     gateway.command_delay = 0.01
 
-    await asyncio.gather(cover.move(60), cover.set_tilt(50))
+    await asyncio.gather(cover.move(40), cover.set_rotation(0))
 
     assert commands(gateway) == [[drive(40)], [drive(40), rotate(0)]]
 
 
-async def test_position_and_tilt_in_one_call_send_one_command(
+async def test_percentage_and_rotation_in_one_call_send_one_command(
     cover: Cover, gateway: FakeGateway
 ) -> None:
-    await cover.move(30, tilt=50)
+    await cover.move(70, rotation=0)
 
     assert commands(gateway) == [[drive(70), rotate(0)]]
-    assert cover.model.pending_rotation == (0, 50)
+    assert cover.model.pending_rotation == 0
+
+
+async def test_hub_gets_whole_numbers(cover: Cover, gateway: FakeGateway) -> None:
+    await cover.move(40.4, rotation=12.6)
+
+    assert commands(gateway) == [[drive(40), rotate(13)]]
+    assert cover.model.pending_rotation == 13
 
 
 @pytest.mark.parametrize(
-    ("command", "expected", "tilt"),
-    [
-        ("open_tilt", rotate(0), 50),
-        ("close_tilt", rotate(75), 0),
-    ],
+    ("command", "rotation"),
+    [("open_slats", 0), ("close_slats", 75)],
 )
-async def test_open_and_close_tilt_use_the_tilt_model(
-    cover: Cover, gateway: FakeGateway, command: str, expected: Any, tilt: int
+async def test_open_and_close_slats_use_the_limits_in_use(
+    cover: Cover, gateway: FakeGateway, command: str, rotation: int
 ) -> None:
     await getattr(cover, command)()
 
-    assert commands(gateway) == [[expected]]
-    assert cover.model.tilt == tilt
+    assert commands(gateway) == [[rotate(rotation)]]
+    assert cover.model.rotation == rotation
 
 
-async def test_raw_rotation_during_a_drive_is_sent_with_the_drive(
+async def test_rotation_beyond_the_limits_is_sent_unchanged(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:
-    await cover.move(60)
+    await cover.move(40)
     clock.at(10)
 
     await cover.set_rotation(-100)
@@ -399,7 +405,7 @@ async def test_raw_rotation_during_a_drive_is_sent_with_the_drive(
     assert commands(gateway)[-1] == [drive(40), rotate(-100)]
     clock.at(24)
     cover.advance()
-    assert cover.model.tilt == 100
+    assert cover.model.rotation == -100
 
 
 async def test_cover_without_rotation_drives_only(
@@ -414,7 +420,7 @@ async def test_cover_without_rotation_drives_only(
         [{"destinationId": DEST_ID, "actionId": 1, "parameters": {"percentage": 100}}]
     ]
     with pytest.raises(NotImplementedError):
-        await shutter.set_tilt(50)
+        await shutter.set_rotation(0)
 
 
 async def test_destination_without_drive_has_no_cover(control: WebControlPro) -> None:
@@ -428,13 +434,13 @@ async def test_cover_is_created_once(control: WebControlPro) -> None:
     assert dest.cover(ACTION_DESC.SlatDrive) is dest.cover(ACTION_DESC.SlatDrive)
 
 
-async def test_tilt_for_a_cover_without_rotation_is_refused(
+async def test_rotation_for_a_cover_without_rotation_is_refused(
     control: WebControlPro, gateway: FakeGateway
 ) -> None:
     shutter = control.dests[DEST_ID].cover(ACTION_DESC.RollerShutterBlindDrive)
 
     with pytest.raises(NotImplementedError):
-        await shutter.move(50, tilt=50)
+        await shutter.move(50, rotation=0)
 
     assert commands(gateway) == []
 
@@ -442,10 +448,10 @@ async def test_tilt_for_a_cover_without_rotation_is_refused(
 async def test_measurement_is_taken_over_only_while_the_cover_stands_still(
     cover: Cover, clock: Clock
 ) -> None:
-    await cover.move(60)
+    await cover.move(40)
     clock.at(10)
 
-    assert cover.apply_measurement(20, 0).applied is False
+    assert cover.apply_measurement(80, 0).applied is False
     clock.at(30)
-    assert cover.apply_measurement(58, 40).applied is True
-    assert (cover.model.position_int, cover.model.tilt) == (58, 40)
+    assert cover.apply_measurement(42, 15).applied is True
+    assert (cover.model.percentage_int, cover.model.rotation) == (42, 15)
