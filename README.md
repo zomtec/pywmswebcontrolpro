@@ -161,6 +161,43 @@ and overwritten limits:
 The functions behind them are in `pywmswebcontrolpro/travel.py` and take the limits as
 arguments.
 
+## Cover commands: drive and rotation together
+
+The hub runs only the last command of a destination: a new command aborts a drive or a
+rotation that is still running. A rotation sent while a blind drives would stop the
+blind where it is. `Destination.cover(<drive action description>)` returns a `Cover`
+with commands that keep the two together:
+
+- `move(position, tilt=None)`, `open()`, `close()`, `set_tilt(tilt)`,
+  `set_rotation(rotation)`, `open_tilt()`, `close_tilt()` and `stop()` send the command,
+  update the movement model, store it and return the seconds until the status should be
+  requested to check the result. A command that the hub rejects raises a
+  `WebControlProError` and leaves the model unchanged.
+- A rotation while a drive runs is sent together with the drive to its target, so the
+  blind keeps driving and turns its slats at the end. A drive counts as running during
+  the calculated drive, up to 2 seconds after its calculated end (travel times that are
+  a bit too short) and, without a calculated drive, up to 0.5 seconds after the hub
+  accepted it. Automations and scenes, for example the scenes of Home Assistant, send
+  the drive and the tilt right after each other.
+- A drive within 2 seconds after a rotation sends that rotation again, with the value
+  that was sent. This also applies to `open()` and `close()`, which otherwise turn the
+  slats to tilt 100 and tilt 0 like the hub does.
+- A new drive while a drive with a rotation runs takes that rotation along.
+- `move(position, tilt)` sends both in one command.
+- `stop()` stops drive and rotation, the hub has one stop command for both. Nothing that
+  was sent before is repeated after a stop.
+- Commands of one destination wait for each other, so the second of two commands that
+  arrive together sees the result of the first.
+
+The windows are `TravelSettings.combine_window` and
+`TravelSettings.combine_window_untimed`. A drive that the library did not send, for
+example from a wall switch, is not known and not taken along.
+
+While a slat drive moves, the model shows the tilt of the direction: the hub turns the
+slats to tilt 100 before it drives up and to tilt 0 before it drives down. The tilt sent
+with the drive is shown when the drive ends; without one the tilt of the direction
+stays. A stop leaves the tilt where it is.
+
 ## Development
 
 ```bash

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+Added:
+
+- `Destination.cover()` returns a `Cover` with the commands of a drive and its rotation:
+  `move`, `open`, `close`, `set_tilt`, `set_rotation`, `open_tilt`, `close_tilt` and
+  `stop`. They send the command, update and store the movement model and return the
+  delay until the status should be checked, see the README.
+- A rotation during a running drive is sent together with the drive to its target, and a
+  drive within 2 seconds after a rotation repeats it. The hub runs only the last command
+  of a destination, so until now the rotation stopped the drive.
+- Commands of one destination are sent one after the other.
+- `CoverModel.drive_running`, `CoverModel.drive_target`, `CoverModel.pending_rotation`,
+  `CoverModel.remember_rotation`, `CoverModel.recent_rotation` and the settings
+  `TravelSettings.combine_window` (2 seconds) and
+  `TravelSettings.combine_window_untimed` (0.5 seconds).
+
+Changed:
+
+- With `slats=True` (set by `Cover` for slat drives) `CoverModel.start_move` shows the
+  tilt of the direction while the drive runs, tilt 100 up and tilt 0 down, and keeps it
+  after a drive without a tilt and after a stop.
+
 ## 0.6.0
 
 Added:
