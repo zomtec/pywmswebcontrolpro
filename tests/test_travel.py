@@ -223,3 +223,150 @@ def test_t17_target_is_clamped():
     model.start_move(0.0, 150, 40, 50)
     model.advance(1000.0)
     assert model.position_int == 100
+
+
+@pytest.mark.parametrize(
+    ("start", "target", "end_tilt", "tilt_while_moving", "tilt_at_end"),
+    [
+        (0, 60, 50, 100, 50),
+        (100, 20, 30, 0, 30),
+        (0, 60, None, 100, 100),
+        (100, 20, None, 0, 0),
+    ],
+)
+def test_t18_slats_follow_the_direction_while_moving(
+    start: int,
+    target: int,
+    end_tilt: int | None,
+    tilt_while_moving: int,
+    tilt_at_end: int,
+) -> None:
+    model = known(start, 0 if start == 0 else 100)
+
+    model.start_move(0.0, target, 40, 40, end_tilt, rotation=0, slats=True)
+
+    assert model.tilt == tilt_while_moving
+    model.advance(10.0)
+    assert model.tilt == tilt_while_moving
+    assert model.advance(100.0) is True
+    assert model.tilt == tilt_at_end
+
+
+def test_t19_stop_keeps_the_tilt_of_the_direction() -> None:
+    model = known(0, 0)
+    model.start_move(0.0, 60, 40, 40, 50, rotation=0, slats=True)
+
+    model.stop(10.0)
+    model.advance(100.0)
+
+    assert model.position_int == 25
+    assert model.tilt == 100
+    assert model.pending_rotation is None
+
+
+def test_t20_reversal_turns_the_slats_to_the_new_direction() -> None:
+    model = known(0, 0)
+    model.start_move(0.0, 100, 40, 40, slats=True)
+
+    model.start_move(10.0, 0, 40, 40, slats=True)
+
+    assert model.tilt == 0
+    assert model.is_closing
+
+
+def test_t21_drive_without_travel_time_turns_the_slats_to_the_direction() -> None:
+    model = known(100, 50)
+
+    model.start_move(0.0, 0, 0, 0, slats=True)
+
+    assert model.tilt == 0
+
+
+@pytest.mark.parametrize(("pending_tilt", "restored_tilt"), [(50, 50), (None, 100)])
+def test_t22_restore_during_a_drive_of_slats(
+    pending_tilt: int | None, restored_tilt: int
+) -> None:
+    model = known(0, 0)
+    model.start_move(0.0, 60, 40, 40, pending_tilt, slats=True)
+    model.advance(10.0)
+    restored = CoverModel()
+
+    restored.restore(**_restore_args(model.snapshot()))
+
+    assert (restored.position_int, restored.tilt) == (60, restored_tilt)
+
+
+def _restore_args(snapshot: dict) -> dict:
+    return {
+        "position": snapshot["position"],
+        "tilt": snapshot["tilt"],
+        "target_position": snapshot["target_position"],
+        "target_tilt": snapshot["target_tilt"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("travel_time", "later", "running"),
+    [
+        (40, 10.0, True),
+        (40, 24.0 + 1.9, True),
+        (40, 24.0 + 2.1, False),
+        (0, 0.4, True),
+        (0, 0.6, False),
+    ],
+)
+def test_t23_drive_counts_as_running_within_the_windows(
+    travel_time: float, later: float, running: bool
+) -> None:
+    model = known(0, 0)
+    model.start_move(0.0, 60, travel_time, travel_time)
+
+    assert model.drive_running(later) is running
+    assert model.drive_target == 60
+
+
+@pytest.mark.parametrize("command", ["stop", "set_tilt"])
+def test_t24_stop_and_tilt_end_the_running_drive(command: str) -> None:
+    model = known(0, 0)
+    model.start_move(0.0, 60, 40, 40)
+    model.remember_rotation(0.0, 0, 50)
+
+    if command == "stop":
+        model.stop(1.0)
+    else:
+        model.set_tilt(1.0, 20)
+
+    assert model.drive_running(1.0) is False
+    assert model.drive_target is None
+    assert model.recent_rotation(1.0) is None
+
+
+@pytest.mark.parametrize(("later", "expected"), [(1.9, (45, 20)), (2.1, None)])
+def test_t25_rotation_is_recent_within_the_window(
+    later: float, expected: tuple[int, int] | None
+) -> None:
+    model = known(0, 0)
+    model.remember_rotation(0.0, 45, 20)
+
+    assert model.recent_rotation(later) == expected
+
+
+def test_t26_pending_rotation_belongs_to_the_running_drive() -> None:
+    model = known(0, 0)
+    model.start_move(0.0, 60, 40, 40, 50, rotation=0)
+
+    assert model.pending_rotation == (0, 50)
+    model.advance(100.0)
+    assert model.pending_rotation is None
+
+
+def test_t27_windows_are_settings() -> None:
+    model = CoverModel(
+        travel.TravelSettings(combine_window=5.0, combine_window_untimed=1.0)
+    )
+    model.apply_measurement(0.0, 0, 0)
+    model.start_move(0.0, 60, 0, 0)
+    model.remember_rotation(0.0, 45, 20)
+
+    assert model.drive_running(0.9) is True
+    assert model.recent_rotation(4.9) == (45, 20)

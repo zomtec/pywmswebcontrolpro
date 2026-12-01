@@ -30,6 +30,14 @@ class TravelSettings:
     settle_tilt: float = 5.0
     settle_unknown_travel: float = 120.0
     position_tolerance: int = 3
+    # The hub runs only the last command of a destination and aborts a running
+    # one. Within these windows a drive counts as running, so a rotation is
+    # sent together with it, and a drive repeats the last rotation.
+    combine_window: float = 2.0
+    # A drive without a calculated travel, for example without travel times,
+    # counts as running only this long. Automations and scenes send their
+    # commands right after each other.
+    combine_window_untimed: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,12 @@ class Measurement:
 
     applied: bool
     deviation: bool
+
+
+# Tilt of the slats while a drive moves: the hub turns them to the end of the
+# rotation range of the direction first, tilt 100 up and tilt 0 down.
+TILT_WHILE_OPENING = 100
+TILT_WHILE_CLOSING = 0
 
 
 def clamp_percent(value: float) -> float:
@@ -145,6 +159,11 @@ class CoverModel:
         self._started_at: float | None = None
         self._duration: float | None = None
         self._pending_tilt: int | None = None
+        self._pending_rotation: int | None = None
+        self._drive_target: float | None = None
+        self._drive_accepted_at: float | None = None
+        self._drive_end: float | None = None
+        self._last_rotation: tuple[int, int, float] | None = None
 
     # --- State ---
 
@@ -178,12 +197,70 @@ class CoverModel:
             return None
         return int(self.position + 0.5)
 
+    @property
+    def pending_rotation(self) -> tuple[int, int] | None:
+        """Return the rotation and tilt sent with the running drive, if any."""
+        if (
+            self._target is None
+            or self._pending_rotation is None
+            or self._pending_tilt is None
+        ):
+            return None
+        return self._pending_rotation, self._pending_tilt
+
+    @property
+    def drive_target(self) -> float | None:
+        """Return the target of the last accepted drive, None after a stop."""
+        return self._drive_target
+
     def _clear_travel(self) -> None:
         self._start = None
         self._target = None
         self._started_at = None
         self._duration = None
         self._pending_tilt = None
+        self._pending_rotation = None
+
+    def _forget_commands(self) -> None:
+        self._drive_target = None
+        self._drive_accepted_at = None
+        self._drive_end = None
+        self._last_rotation = None
+
+    def drive_running(self, now: float) -> bool:
+        """Return True while a new rotation has to be sent with the last drive.
+
+        That is during a calculated drive, up to combine_window after its
+        calculated end and up to combine_window_untimed after the drive was
+        accepted.
+        """
+        self.advance(now)
+        if self._drive_target is None:
+            return False
+        if self.is_travelling:
+            return True
+        if (
+            self._drive_end is not None
+            and now - self._drive_end <= self.settings.combine_window
+        ):
+            return True
+        return (
+            self._drive_accepted_at is not None
+            and now - self._drive_accepted_at <= self.settings.combine_window_untimed
+        )
+
+    def remember_rotation(self, now: float, rotation: int, tilt: int) -> None:
+        """Keep a rotation that the user sent, a drive soon after repeats it."""
+        self._last_rotation = (rotation, tilt, now)
+
+    def recent_rotation(self, now: float) -> tuple[int, int] | None:
+        """Return the rotation and tilt sent within combine_window, if any."""
+        if self._last_rotation is None:
+            return None
+        rotation, tilt, at = self._last_rotation
+        if now - at > self.settings.combine_window:
+            return None
+        return rotation, tilt
 
     # --- Time ---
 
@@ -220,8 +297,15 @@ class CoverModel:
         time_open: float,
         time_close: float,
         tilt: int | None = None,
+        *,
+        rotation: int | None = None,
+        slats: bool = False,
     ) -> float:
         """Handle an accepted drive command.
+
+        tilt is the tilt at the end of the drive and rotation the rotation
+        sent for it. With slats the tilt follows the direction while the
+        cover moves, and stays there without a tilt for the end.
 
         Returns the delay in seconds until the settle poll.
         """
@@ -230,6 +314,9 @@ class CoverModel:
         start = self.position
         self._clear_travel()
         self.source = PositionSource.CALCULATED
+        self._drive_target = target
+        self._drive_accepted_at = now
+        self._drive_end = None
 
         if start is None:
             self.position = target
@@ -244,6 +331,8 @@ class CoverModel:
                 self.tilt = tilt
             return self.settings.settle_tilt
 
+        if slats:
+            self.tilt = TILT_WHILE_OPENING if target > start else TILT_WHILE_CLOSING
         full_time = time_open if target > start else time_close
         if full_time <= 0:
             self.position = target
@@ -255,21 +344,25 @@ class CoverModel:
         self._target = target
         self._started_at = now
         self._duration = full_time * distance / 100
+        self._drive_end = now + self._duration
         self._pending_tilt = tilt
+        self._pending_rotation = rotation
         return self._duration + self.settings.settle_after_travel
 
     def set_tilt(self, now: float, tilt: int) -> float:
         """Handle an accepted tilt-only command, it ends a running drive."""
         self.advance(now)
         self._clear_travel()
+        self._forget_commands()
         self.tilt = int(clamp_percent(tilt) + 0.5)
         self.source = PositionSource.CALCULATED
         return self.settings.settle_tilt
 
     def stop(self, now: float) -> float:
-        """Handle an accepted stop command, the displayed value freezes."""
+        """Handle an accepted stop command, position and tilt freeze."""
         self.advance(now)
         self._clear_travel()
+        self._forget_commands()
         if self.position is not None:
             self.source = PositionSource.CALCULATED
         return self.settings.settle_after_stop

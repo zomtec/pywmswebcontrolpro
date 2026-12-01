@@ -270,10 +270,19 @@ class Action:
         """
         return tilt_angles(*self.rotation_range)
 
-    def start_move(self, now: float, target: float, tilt: int | None = None) -> float:
+    def start_move(
+        self,
+        now: float,
+        target: float,
+        tilt: int | None = None,
+        *,
+        rotation: int | None = None,
+        slats: bool = False,
+    ) -> float:
         """Handle an accepted drive command with the stored travel times.
 
-        Returns the delay in seconds until the settle poll.
+        See CoverModel.start_move. Returns the delay in seconds until the
+        settle poll.
         """
         return self.model.start_move(
             now,
@@ -281,6 +290,8 @@ class Action:
             self._settings.travel_time(TravelDirection.OPEN),
             self._settings.travel_time(TravelDirection.CLOSE),
             tilt,
+            rotation=rotation,
+            slats=slats,
         )
 
     def apply_measurement(
