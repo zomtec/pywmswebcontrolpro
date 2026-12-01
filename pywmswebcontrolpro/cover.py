@@ -62,11 +62,17 @@ class Cover:
         """Move the displayed percentage to now, True if a drive ended with it."""
         return self.model.advance(monotonic())
 
-    def apply_measurement(
+    async def apply_measurement(
         self, percentage: float | None, rotation: int | None
     ) -> Measurement:
-        """Take over a measured percentage or rotation unless a drive is running."""
-        return self._drive.apply_measurement(monotonic(), percentage, rotation)
+        """Take over a measured percentage or rotation unless a drive is running.
+
+        A change is stored at once, so the state after a restart is the
+        measured one even when no command or status request follows.
+        """
+        result = self._drive.apply_measurement(monotonic(), percentage, rotation)
+        await self._drive.sync()
+        return result
 
     async def move(self, percentage: float, rotation: float | None = None) -> float:
         """Drive to a percentage (0 open, 100 closed) and, if given, turn the slats.

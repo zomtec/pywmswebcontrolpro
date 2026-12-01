@@ -169,7 +169,7 @@ with commands that keep the two together:
   requested to check the result. A command that the hub rejects raises a
   `WebControlProError` and leaves the model unchanged.
   `advance()` and `apply_measurement(percentage, rotation)` use the same clock as the
-  commands. The hub takes whole numbers, so the percentage and the rotation are
+  commands, `apply_measurement` stores a change at once. The hub takes whole numbers, so the percentage and the rotation are
   rounded when they are sent.
 - A rotation while a drive runs is sent together with the drive to its target, so the
   blind keeps driving and turns its slats at the end. A drive counts as running during
