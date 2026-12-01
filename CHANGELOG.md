@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 (unreleased)
+
+Added:
+
+- Tilt model of slat drives for the cover tilt of Home Assistant 2026.12, see the
+  README: `Action.open_rotation`, `Action.open_tilt`, `Action.closed_tilts` and
+  `Action.tilt_angles`, calculated with the rotation limits in use. The functions
+  `open_rotation`, `open_tilt`, `closed_tilts`, `rotation_to_angle` and `tilt_angles`
+  in `travel.py` take the limits as arguments.
+
 ## 0.5.0
 
 Added:

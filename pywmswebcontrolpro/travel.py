@@ -78,6 +78,51 @@ def tilt_to_rotation(tilt: float, minimum: float, maximum: float) -> int:
     return math.floor(rotation + 0.5)
 
 
+def open_rotation(minimum: float, maximum: float) -> int:
+    """Return the rotation of open slats, the rotation closest to 0 within the limits.
+
+    At rotation 0 the slats are horizontal and let the most light through.
+    The hub takes whole numbers, so the result is rounded.
+    """
+    return math.floor(max(minimum, min(maximum, 0.0)) + 0.5)
+
+
+def open_tilt(minimum: float, maximum: float) -> int:
+    """Return the tilt of open slats, see open_rotation."""
+    return rotation_to_tilt(open_rotation(minimum, maximum), minimum, maximum)
+
+
+def closed_tilts(open_position: int) -> list[int]:
+    """Return the tilts of closed slats, tilt 0 first.
+
+    The slats turn over the horizontal position, so both ends close them,
+    unless the open position lies on an end. Tilt 0 is the maximum rotation,
+    the position the hub turns the slats to when it closes the cover.
+    """
+    return [tilt for tilt in (0, 100) if tilt != open_position]
+
+
+def rotation_to_angle(rotation: float) -> int:
+    """Convert a rotation to a slat angle in whole degrees from -90 to 90.
+
+    The rotation of the hub is in degrees, 0 is horizontal.
+    """
+    return max(-90, min(90, math.floor(rotation + 0.5)))
+
+
+def tilt_angles(minimum: float, maximum: float) -> tuple[int, int] | None:
+    """Return the slat angles at tilt 0 and at tilt 100.
+
+    Returns None if the limits do not give two different angles.
+    """
+    if maximum <= minimum:
+        return None
+    start, end = rotation_to_angle(maximum), rotation_to_angle(minimum)
+    if start == end:
+        return None
+    return start, end
+
+
 class CoverModel:
     """Displayed state of one cover."""
 
