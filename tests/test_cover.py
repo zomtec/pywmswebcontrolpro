@@ -130,7 +130,7 @@ async def cover(control: WebControlPro, clock: Clock) -> Cover:
     cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
     for direction in TravelDirection:
         await cover.drive.set_travel_time(direction, TRAVEL_TIME)
-    cover.apply_measurement(100, 75)
+    await cover.apply_measurement(100, 75)
     return cover
 
 
@@ -246,7 +246,7 @@ async def test_open_and_close_turn_the_slats_like_the_hub(
     percentage: int,
     rotation: int,
 ) -> None:
-    cover.apply_measurement(50, 0)
+    await cover.apply_measurement(50, 0)
 
     await getattr(cover, command)()
 
@@ -257,7 +257,7 @@ async def test_open_and_close_turn_the_slats_like_the_hub(
 async def test_open_and_close_soon_after_a_rotation_keep_the_rotation(
     cover: Cover, gateway: FakeGateway, clock: Clock, command: str
 ) -> None:
-    cover.apply_measurement(50, 0)
+    await cover.apply_measurement(50, 0)
     await cover.set_rotation(45)
     clock.at(1)
 
@@ -451,7 +451,19 @@ async def test_measurement_is_taken_over_only_while_the_cover_stands_still(
     await cover.move(40)
     clock.at(10)
 
-    assert cover.apply_measurement(80, 0).applied is False
+    assert (await cover.apply_measurement(80, 0)).applied is False
     clock.at(30)
-    assert cover.apply_measurement(42, 15).applied is True
+    assert (await cover.apply_measurement(42, 15)).applied is True
     assert (cover.model.percentage_int, cover.model.rotation) == (42, 15)
+
+
+async def test_measurement_is_stored_at_once(
+    cover: Cover, clock: Clock, tmp_path: Path
+) -> None:
+    clock.at(1)
+
+    await cover.apply_measurement(42, 15)
+
+    assert stored_state(tmp_path, SLAT_DEST_ID) == {
+        str(DRIVE_ID): {"percentage": 42, "rotation": 15}
+    }

@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.7.0 (unreleased)
+## 0.8.0 (unreleased)
+
+Breaking changes:
+
+- `Cover.apply_measurement` is a coroutine. It stores a changed state at once, until
+  now a measured value reached `state.json` only with the next status request or
+  command.
+
+## 0.7.0
 
 Breaking changes:
 
