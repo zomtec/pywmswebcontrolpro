@@ -78,6 +78,59 @@ def tilt_to_rotation(tilt: float, minimum: float, maximum: float) -> int:
     return math.floor(rotation + 0.5)
 
 
+def open_rotation(minimum: float, maximum: float) -> int:
+    """Return the rotation of open slats, the rotation closest to 0 within the limits.
+
+    At rotation 0 the slats are horizontal and let the most light through.
+    The hub takes whole numbers, so the result is rounded.
+    """
+    return math.floor(max(minimum, min(maximum, 0.0)) + 0.5)
+
+
+def open_tilt(minimum: float, maximum: float) -> int:
+    """Return the tilt of open slats, see open_rotation."""
+    return rotation_to_tilt(open_rotation(minimum, maximum), minimum, maximum)
+
+
+def closed_tilts(minimum: float, maximum: float) -> list[int]:
+    """Return the tilts of closed slats, the one to close to first.
+
+    Closed is the end where the slats lie the flattest, the largest absolute
+    rotation, so slats that turn evenly over the horizontal position close at
+    both ends and a slat roof with uneven limits at one. Tilt 0, the maximum
+    rotation, comes first: the hub turns the slats there when it closes the
+    cover. The end of the open tilt is never closed.
+    """
+    opened = open_tilt(minimum, maximum)
+    flattest = max(abs(minimum), abs(maximum))
+    return [
+        tilt
+        for tilt, rotation in ((0, maximum), (100, minimum))
+        if abs(rotation) == flattest and tilt != opened
+    ]
+
+
+def rotation_to_angle(rotation: float) -> int:
+    """Convert a rotation to a slat angle in whole degrees from -90 to 90.
+
+    The rotation of the hub is in degrees, 0 is horizontal.
+    """
+    return max(-90, min(90, math.floor(rotation + 0.5)))
+
+
+def tilt_angles(minimum: float, maximum: float) -> tuple[int, int] | None:
+    """Return the slat angles at tilt 0 and at tilt 100.
+
+    Returns None if the limits do not give two different angles.
+    """
+    if maximum <= minimum:
+        return None
+    start, end = rotation_to_angle(maximum), rotation_to_angle(minimum)
+    if start == end:
+        return None
+    return start, end
+
+
 class CoverModel:
     """Displayed state of one cover."""
 

@@ -137,6 +137,30 @@ The library works around it in `pywmswebcontrolpro/action.py`:
 The workaround ends by itself when a firmware reports other limits. It can be removed
 from the library once such a firmware is available.
 
+## Tilt model of slat drives
+
+Since Home Assistant 2026.12 a cover can describe its tilt with an open tilt position,
+closed tilt positions and the slat angles at tilt 0 and tilt 100. A rotation action
+provides these values with the limits in use, so they follow the workaround, learned
+and overwritten limits:
+
+- `Action.open_rotation` is the rotation of open slats: 0 (horizontal) if it lies within
+  the limits, else the limit closest to 0. `Action.open_tilt` is its tilt, 50 with the
+  limits -75 and 75.
+- `Action.closed_tilts` are the tilts of closed slats: the end where the slats lie the
+  flattest, the largest absolute rotation. Slats that turn evenly over the horizontal
+  position close at both ends, a slat roof with uneven limits at one: `[0, 100]` with
+  -75 and 75, `[0]` with -60 and 80, `[100]` with -100 and 50. An end
+  where the open tilt lies is left out. The first entry is the one to close to: tilt 0,
+  the maximum rotation, which the hub also turns the slats to when it closes the cover.
+- `Action.tilt_angles` are the slat angles in whole degrees at tilt 0 and at tilt 100,
+  from -90 to 90, with the sign of the rotation of the hub: `(75, -75)` with the limits
+  -75 and 75. The rotation of the hub is in degrees, 0 is horizontal. `None` if the
+  limits do not give two different angles.
+
+The functions behind them are in `pywmswebcontrolpro/travel.py` and take the limits as
+arguments.
+
 ## Development
 
 ```bash

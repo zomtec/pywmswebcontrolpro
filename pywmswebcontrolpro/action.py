@@ -10,7 +10,16 @@ from .const import (
     WMS_WebControl_pro_API_responseType,
 )
 from .store import ActionSettings, TravelDirection, valid_percent
-from .travel import CoverModel, Measurement, rotation_to_tilt, tilt_to_rotation
+from .travel import (
+    CoverModel,
+    Measurement,
+    closed_tilts,
+    open_rotation,
+    open_tilt,
+    rotation_to_tilt,
+    tilt_angles,
+    tilt_to_rotation,
+)
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -237,6 +246,29 @@ class Action:
     def tilt_to_rotation(self, tilt: float) -> int:
         """Convert a tilt (0 closed, 100 open) to a rotation with the limits in use."""
         return tilt_to_rotation(tilt, *self.rotation_range)
+
+    @property
+    def open_rotation(self) -> int:
+        """Return the rotation of open slats, closest to 0 within the limits in use."""
+        return open_rotation(*self.rotation_range)
+
+    @property
+    def open_tilt(self) -> int:
+        """Return the tilt of open slats with the limits in use."""
+        return open_tilt(*self.rotation_range)
+
+    @property
+    def closed_tilts(self) -> list[int]:
+        """Return the tilts of closed slats with the limits in use, see closed_tilts."""
+        return closed_tilts(*self.rotation_range)
+
+    @property
+    def tilt_angles(self) -> tuple[int, int] | None:
+        """Return the slat angles in degrees at tilt 0 and at tilt 100.
+
+        None if the limits in use do not give two different angles.
+        """
+        return tilt_angles(*self.rotation_range)
 
     def start_move(self, now: float, target: float, tilt: int | None = None) -> float:
         """Handle an accepted drive command with the stored travel times.
