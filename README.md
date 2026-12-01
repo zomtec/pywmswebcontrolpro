@@ -173,6 +173,8 @@ with commands that keep the two together:
   update the movement model, store it and return the seconds until the status should be
   requested to check the result. A command that the hub rejects raises a
   `WebControlProError` and leaves the model unchanged.
+  `advance()` and `apply_measurement(position, tilt)` use the same clock as the
+  commands.
 - A rotation while a drive runs is sent together with the drive to its target, so the
   blind keeps driving and turns its slats at the end. A drive counts as running during
   the calculated drive, up to 2 seconds after its calculated end (travel times that are

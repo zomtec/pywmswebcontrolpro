@@ -17,7 +17,7 @@ from .const import (
     WMS_WebControl_pro_API_actionType,
     WMS_WebControl_pro_API_responseType,
 )
-from .travel import CoverModel
+from .travel import CoverModel, Measurement
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -58,6 +58,10 @@ class Cover:
     def advance(self) -> bool:
         """Move the displayed position to now, True if a drive ended with it."""
         return self.model.advance(monotonic())
+
+    def apply_measurement(self, position: int | None, tilt: int | None) -> Measurement:
+        """Take over a measured position or tilt unless a drive is running."""
+        return self._drive.apply_measurement(monotonic(), position, tilt)
 
     async def move(self, position: float, tilt: int | None = None) -> float:
         """Drive to a position (0 closed, 100 open) and, if given, turn to a tilt.

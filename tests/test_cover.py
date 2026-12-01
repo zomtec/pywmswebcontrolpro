@@ -437,3 +437,15 @@ async def test_tilt_for_a_cover_without_rotation_is_refused(
         await shutter.move(50, tilt=50)
 
     assert commands(gateway) == []
+
+
+async def test_measurement_is_taken_over_only_while_the_cover_stands_still(
+    cover: Cover, clock: Clock
+) -> None:
+    await cover.move(60)
+    clock.at(10)
+
+    assert cover.apply_measurement(20, 0).applied is False
+    clock.at(30)
+    assert cover.apply_measurement(58, 40).applied is True
+    assert (cover.model.position_int, cover.model.tilt) == (58, 40)

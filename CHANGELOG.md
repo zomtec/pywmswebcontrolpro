@@ -6,7 +6,7 @@ Added:
 
 - `Destination.cover()` returns a `Cover` with the commands of a drive and its rotation:
   `move`, `open`, `close`, `set_tilt`, `set_rotation`, `open_tilt`, `close_tilt` and
-  `stop`. They send the command, update and store the movement model and return the
+  `stop`, plus `advance` and `apply_measurement` with the same clock. They send the command, update and store the movement model and return the
   delay until the status should be checked, see the README.
 - A rotation during a running drive is sent together with the drive to its target, and a
   drive within 2 seconds after a rotation repeats it. The hub runs only the last command
