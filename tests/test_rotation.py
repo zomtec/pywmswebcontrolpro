@@ -245,9 +245,9 @@ def test_open_position_is_the_rotation_closest_to_zero(
     ("minimum", "maximum", "closed"),
     [
         (-75, 75, [0, 100]),
-        (-75, 78, [0, 100]),
-        (-74.6, 74.4, [0, 100]),
-        (-75, 80, [0, 100]),
+        (-75, 78, [0]),
+        (-74.6, 74.4, [100]),
+        (-90, 90, [0, 100]),
         (-60, 80, [0]),
         (-100, 50, [100]),
         (-50, 100, [0]),
@@ -260,7 +260,7 @@ def test_open_position_is_the_rotation_closest_to_zero(
 def test_closed_is_the_flattest_end(
     minimum: float, maximum: float, closed: list[int]
 ) -> None:
-    """Ends within 5 degrees of the flattest close, tilt 0 first, never the open end."""
+    """The flattest end closes, tilt 0 first, never the open end."""
     assert closed_tilts(minimum, maximum) == closed
 
 
@@ -317,7 +317,7 @@ async def test_tilt_model_follows_learned_and_set_limits(
 
     assert action.tilt_angles == (78, -75)
     assert action.open_tilt == 51
-    assert action.closed_tilts == [0, 100]
+    assert action.closed_tilts == [0]
 
     await action.set_rotation_range(minimum=-60, maximum=80)
 

@@ -78,11 +78,6 @@ def tilt_to_rotation(tilt: float, minimum: float, maximum: float) -> int:
     return math.floor(rotation + 0.5)
 
 
-# Degrees by which an end may lie steeper than the flattest one and still count
-# as closed.
-CLOSED_TOLERANCE = 5
-
-
 def open_rotation(minimum: float, maximum: float) -> int:
     """Return the rotation of open slats, the rotation closest to 0 within the limits.
 
@@ -101,18 +96,17 @@ def closed_tilts(minimum: float, maximum: float) -> list[int]:
     """Return the tilts of closed slats, the one to close to first.
 
     Closed is the end where the slats lie the flattest, the largest absolute
-    rotation. Slats that turn over the horizontal position close at both ends,
-    so an end within CLOSED_TOLERANCE degrees of the flattest one counts too,
-    which keeps nearly even limits like -75 and 78 closed at both ends. Tilt 0,
-    the maximum rotation, comes first: the hub turns the slats there when it
-    closes the cover. The end of the open tilt is never closed.
+    rotation, so slats that turn evenly over the horizontal position close at
+    both ends and a slat roof with uneven limits at one. Tilt 0, the maximum
+    rotation, comes first: the hub turns the slats there when it closes the
+    cover. The end of the open tilt is never closed.
     """
     opened = open_tilt(minimum, maximum)
     flattest = max(abs(minimum), abs(maximum))
     return [
         tilt
         for tilt, rotation in ((0, maximum), (100, minimum))
-        if flattest - abs(rotation) <= CLOSED_TOLERANCE and tilt != opened
+        if abs(rotation) == flattest and tilt != opened
     ]
 
 
