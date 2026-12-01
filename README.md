@@ -147,10 +147,12 @@ and overwritten limits:
 - `Action.open_rotation` is the rotation of open slats: 0 (horizontal) if it lies within
   the limits, else the limit closest to 0. `Action.open_tilt` is its tilt, 50 with the
   limits -75 and 75.
-- `Action.closed_tilts` are the tilts of closed slats. The slats turn over the
-  horizontal position, so both ends close them: `[0, 100]`. An end where the open tilt
-  lies is left out. The first entry is the one to close to: tilt 0, the maximum
-  rotation, which the hub also turns the slats to when it closes the cover.
+- `Action.closed_tilts` are the tilts of closed slats: the end where the slats lie the
+  flattest, the largest absolute rotation. Slats that turn over the horizontal position
+  close at both ends, so an end within 5 degrees of the flattest one counts too:
+  `[0, 100]` with -75 and 75, `[0]` with -60 and 80, `[100]` with -100 and 50. An end
+  where the open tilt lies is left out. The first entry is the one to close to: tilt 0,
+  the maximum rotation, which the hub also turns the slats to when it closes the cover.
 - `Action.tilt_angles` are the slat angles in whole degrees at tilt 0 and at tilt 100,
   from -90 to 90, with the sign of the rotation of the hub: `(75, -75)` with the limits
   -75 and 75. The rotation of the hub is in degrees, 0 is horizontal. `None` if the

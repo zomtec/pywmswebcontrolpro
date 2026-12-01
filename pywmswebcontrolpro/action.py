@@ -259,8 +259,8 @@ class Action:
 
     @property
     def closed_tilts(self) -> list[int]:
-        """Return the tilts of closed slats, tilt 0 first, never the open tilt."""
-        return closed_tilts(self.open_tilt)
+        """Return the tilts of closed slats with the limits in use, see closed_tilts."""
+        return closed_tilts(*self.rotation_range)
 
     @property
     def tilt_angles(self) -> tuple[int, int] | None:

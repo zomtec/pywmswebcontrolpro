@@ -242,14 +242,26 @@ def test_open_position_is_the_rotation_closest_to_zero(
 
 
 @pytest.mark.parametrize(
-    ("open_position", "closed"),
-    [(50, [0, 100]), (57, [0, 100]), (0, [100]), (100, [0])],
+    ("minimum", "maximum", "closed"),
+    [
+        (-75, 75, [0, 100]),
+        (-75, 78, [0, 100]),
+        (-74.6, 74.4, [0, 100]),
+        (-75, 80, [0, 100]),
+        (-60, 80, [0]),
+        (-100, 50, [100]),
+        (-50, 100, [0]),
+        (-75, 0, [100]),
+        (10, 75, [0]),
+        (-75, -10, [100]),
+        (0, 0, [100]),
+    ],
 )
-def test_both_ends_are_closed_except_the_open_one(
-    open_position: int, closed: list[int]
+def test_closed_is_the_flattest_end(
+    minimum: float, maximum: float, closed: list[int]
 ) -> None:
-    """The slats turn over the middle, tilt 0 comes first."""
-    assert closed_tilts(open_position) == closed
+    """Ends within 5 degrees of the flattest close, tilt 0 first, never the open end."""
+    assert closed_tilts(minimum, maximum) == closed
 
 
 @pytest.mark.parametrize(
@@ -305,11 +317,13 @@ async def test_tilt_model_follows_learned_and_set_limits(
 
     assert action.tilt_angles == (78, -75)
     assert action.open_tilt == 51
+    assert action.closed_tilts == [0, 100]
 
     await action.set_rotation_range(minimum=-60, maximum=80)
 
     assert action.tilt_angles == (80, -60)
     assert (action.open_rotation, action.open_tilt) == (0, 57)
+    assert action.closed_tilts == [0]
 
     await action.set_rotation_range(maximum=0)
 
