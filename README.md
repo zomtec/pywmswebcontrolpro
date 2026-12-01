@@ -86,8 +86,8 @@ has a directory of its own, named by its id, with two files:
   are the travel times for a full drive, open and close, in seconds
   (`Action.set_travel_time`, 0 means unknown), for a rotation action the `overwrites`
   of the rotation limits.
-- `state.json`: the last known position and tilt of a drive action and the target of a
-  running drive.
+- `state.json`: the last known percentage and rotation of a drive action and the
+  target of a running drive.
 
 Both files have an entry for each action of the destination, and only for data that
 differs from the defaults:
@@ -108,17 +108,22 @@ destination. Files of destinations that the hub does not report are not touched.
 Without a persist path nothing is stored.
 
 `Action.model` is the movement model of the cover driven by this action: `start_move`,
-`stop`, `set_tilt` and `apply_measurement` calculate the displayed position, which is
-replaced by a measured value when the cover stands still. Because the model belongs to
-the drive action, an awning and its valance, which share a destination, move
-independently. After a restart the position is restored from the file and marked as
-`restored` until a measurement arrives. Call `Action.sync()` after commands and
+`stop`, `set_rotation` and `apply_measurement` calculate the displayed percentage and
+rotation, which are replaced by measured values when the cover stands still. Because
+the model belongs to the drive action, an awning and its valance, which share a
+destination, move independently. After a restart the state is restored from the file
+and marked as `restored` until a measurement arrives.
+
+The library uses the values of the hub only: the percentage of a drive is 0 open and
+100 closed, the rotation of slats is in whole degrees, 0 is horizontal. Scales of a
+user interface, for example the position and tilt of Home Assistant, are converted by
+the application. Call `Action.sync()` after commands and
 measurements to store changes; `Destination.refresh` does it as well.
 
 ## Rotation limits of slat drives (firmware bug)
 
 The hub reports the rotation limits of slat drives as -127 and 127. The drives turn
-from -75 to 75, so a tilt calculated from the reported limits is wrong: closed slats
+from -75 to 75, so a scale calculated from the reported limits is wrong: closed slats
 (rotation 75) would be shown as 21 % open. Warema knows the bug, a fixed firmware has
 not been announced.
 
@@ -130,36 +135,66 @@ The library works around it in `pywmswebcontrolpro/action.py`:
   themselves (-127 and 127) are never learned.
 - `Action.set_rotation_range` overwrites the limits, `Action.reset_rotation_range`
   returns to the default. Both are stored in `settings.json`.
-- `Action.rotation_to_tilt` and `Action.tilt_to_rotation` convert with the limits in
-  use. The minimum rotation is tilt 100, the maximum rotation is tilt 0, and the
-  rotation that is sent is a whole number within the limits.
 
 The workaround ends by itself when a firmware reports other limits. It can be removed
 from the library once such a firmware is available.
 
-## Tilt model of slat drives
+## Open and closed slats
 
-Since Home Assistant 2026.12 a cover can describe its tilt with an open tilt position,
-closed tilt positions and the slat angles at tilt 0 and tilt 100. A rotation action
-provides these values with the limits in use, so they follow the workaround, learned
-and overwritten limits:
+A rotation action provides the rotations of open and closed slats with the limits in
+use, so they follow the workaround, learned and overwritten limits:
 
 - `Action.open_rotation` is the rotation of open slats: 0 (horizontal) if it lies within
-  the limits, else the limit closest to 0. `Action.open_tilt` is its tilt, 50 with the
-  limits -75 and 75.
-- `Action.closed_tilts` are the tilts of closed slats: the end where the slats lie the
-  flattest, the largest absolute rotation. Slats that turn evenly over the horizontal
-  position close at both ends, a slat roof with uneven limits at one: `[0, 100]` with
-  -75 and 75, `[0]` with -60 and 80, `[100]` with -100 and 50. An end
-  where the open tilt lies is left out. The first entry is the one to close to: tilt 0,
-  the maximum rotation, which the hub also turns the slats to when it closes the cover.
-- `Action.tilt_angles` are the slat angles in whole degrees at tilt 0 and at tilt 100,
-  from -90 to 90, with the sign of the rotation of the hub: `(75, -75)` with the limits
-  -75 and 75. The rotation of the hub is in degrees, 0 is horizontal. `None` if the
-  limits do not give two different angles.
+  the limits, else the limit closest to 0.
+- `Action.closed_rotations` are the rotations of closed slats: the end where the slats
+  lie the flattest, the largest absolute rotation. Slats that turn evenly over the
+  horizontal position close at both ends, a slat roof with uneven limits at one:
+  `[75, -75]` with -75 and 75, `[80]` with -60 and 80, `[-100]` with -100 and 50. An end
+  where the open rotation lies is left out. The first entry is the one to close to: the
+  maximum, which the hub also turns the slats to when it closes the cover.
 
-The functions behind them are in `pywmswebcontrolpro/travel.py` and take the limits as
-arguments.
+The functions behind them, `open_rotation` and `closed_rotations` in
+`pywmswebcontrolpro/travel.py`, take the limits as arguments.
+
+## Cover commands: drive and rotation together
+
+The hub runs only the last command of a destination: a new command aborts a drive or a
+rotation that is still running. A rotation sent while a blind drives would stop the
+blind where it is. `Destination.cover(<drive action description>)` returns a `Cover`
+with commands that keep the two together:
+
+- `move(percentage, rotation=None)`, `open()`, `close()`, `set_rotation(rotation)`,
+  `open_slats()`, `close_slats()` and `stop()` send the command,
+  update the movement model, store it and return the seconds until the status should be
+  requested to check the result. A command that the hub rejects raises a
+  `WebControlProError` and leaves the model unchanged.
+  `advance()` and `apply_measurement(percentage, rotation)` use the same clock as the
+  commands. The hub takes whole numbers, so the percentage and the rotation are
+  rounded when they are sent.
+- A rotation while a drive runs is sent together with the drive to its target, so the
+  blind keeps driving and turns its slats at the end. A drive counts as running during
+  the calculated drive, up to 2 seconds after its calculated end (travel times that are
+  a bit too short) and, without a calculated drive, up to 0.5 seconds after the hub
+  accepted it. Automations and scenes, for example the scenes of Home Assistant, send
+  the drive and the rotation right after each other.
+- A drive within 2 seconds after a rotation sends that rotation again, with the value
+  that was sent. This also applies to `open()` and `close()`, which otherwise turn the
+  slats to the minimum and the maximum rotation like the hub does.
+- A new drive while a drive with a rotation runs takes that rotation along.
+- `move(percentage, rotation)` sends both in one command.
+- `stop()` stops drive and rotation, the hub has one stop command for both. Nothing that
+  was sent before is repeated after a stop.
+- Commands of one destination wait for each other, so the second of two commands that
+  arrive together sees the result of the first.
+
+The windows are `TravelSettings.combine_window` and
+`TravelSettings.combine_window_untimed`. A drive that the library did not send, for
+example from a wall switch, is not known and not taken along.
+
+While a slat drive moves, the model shows the rotation of the direction: the hub turns
+the slats to the minimum rotation before it drives up and to the maximum before it
+drives down. The rotation sent with the drive is shown when the drive ends; without one
+the rotation of the direction stays. A stop leaves the rotation where it is.
 
 ## Development
 

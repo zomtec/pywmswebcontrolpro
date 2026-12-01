@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+Breaking changes:
+
+- The library uses the values of the hub only: the percentage of a drive (0 open, 100
+  closed) and the rotation of slats in degrees. The position and tilt of Home
+  Assistant (0 to 100) are converted by the application.
+- `CoverModel` keeps `percentage` and `rotation` instead of `position` and `tilt`,
+  `percentage_int` replaces `position_int`, `set_rotation` replaces `set_tilt`.
+  `start_move` takes the rotation for the end of the drive and the `rotation_range` of
+  slats instead of `tilt`, `rotation` and `slats`. `Action.start_move` and
+  `apply_measurement` take a percentage and a rotation.
+- `TravelSettings.settle_tilt` is now `settle_rotation`, `position_tolerance` is now
+  `percentage_tolerance`.
+- Removed: `wms_percentage_to_position`, `rotation_to_tilt`, `tilt_to_rotation`,
+  `open_tilt`, `closed_tilts`, `rotation_to_angle` and `tilt_angles` in `travel.py`,
+  and `Action.rotation_to_tilt`, `Action.tilt_to_rotation`, `Action.open_tilt`,
+  `Action.closed_tilts` and `Action.tilt_angles`. `valid_percent` in `store.py` is now
+  `valid_percentage` in `travel.py`.
+- `state.json` stores `percentage`, `rotation`, `target_percentage` and
+  `target_rotation`. The state stored by 0.6.0 is not read, the next status request
+  measures it again. Settings and rotation limits stay.
+
+Added:
+
+- `Destination.cover()` returns a `Cover` with the commands of a drive and its rotation:
+  `move`, `open`, `close`, `set_rotation`, `open_slats`, `close_slats` and `stop`, plus
+  `advance` and `apply_measurement` with the same clock. They send the command, update
+  and store the movement model and return the delay until the status should be
+  checked, see the README.
+- A rotation during a running drive is sent together with the drive to its target, and a
+  drive within 2 seconds after a rotation repeats it. The hub runs only the last command
+  of a destination, so until now the rotation stopped the drive.
+- Commands of one destination are sent one after the other.
+- `Action.closed_rotations` and `closed_rotations` in `travel.py`, the rotations of
+  closed slats with the limits in use, and `valid_rotation`.
+- `CoverModel.drive_running`, `CoverModel.drive_target`, `CoverModel.pending_rotation`,
+  `CoverModel.remember_rotation`, `CoverModel.recent_rotation` and the settings
+  `TravelSettings.combine_window` (2 seconds) and
+  `TravelSettings.combine_window_untimed` (0.5 seconds).
+
+Changed:
+
+- With the `rotation_range` of slats (set by `Cover` for slat drives)
+  `CoverModel.start_move` shows the rotation of the direction while the drive runs, the
+  minimum up and the maximum down, and keeps it after a drive without a rotation and
+  after a stop.
+
 ## 0.6.0
 
 Added:

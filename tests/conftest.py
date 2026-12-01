@@ -1,5 +1,6 @@
 """Mock gateway for tests: a fake aiohttp session that replays queued answers."""
 
+import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -108,10 +109,13 @@ class BadBody:
 class FakeRequest:
     """Async context manager returned by the fake session."""
 
-    def __init__(self, answer: Any) -> None:
+    def __init__(self, answer: Any, delay: float = 0) -> None:
         self._answer = answer
+        self._delay = delay
 
     async def __aenter__(self) -> FakeResponse:
+        if self._delay:
+            await asyncio.sleep(self._delay)
         if isinstance(self._answer, Exception):
             raise self._answer
         if isinstance(self._answer, BadBody):
@@ -135,6 +139,8 @@ class FakeGateway:
         self.requests: list[dict[str, Any]] = []
         self.config: Any = CONFIG
         self.command_answer: Any = {"status": 0}
+        # Seconds the gateway takes to answer a command.
+        self.command_delay = 0.0
 
     def post(self, url: str, json: dict[str, Any], timeout: int) -> FakeRequest:
         """Answer one request of the library."""
@@ -143,7 +149,7 @@ class FakeGateway:
             return FakeRequest(self.config)
         if json["command"] == "getStatus":
             return FakeRequest(self.status_answers.pop(0))
-        return FakeRequest(self.command_answer)
+        return FakeRequest(self.command_answer, self.command_delay)
 
     @property
     def status_requests(self) -> int:

@@ -9,16 +9,14 @@ from .const import (
     WMS_WebControl_pro_API_actionType,
     WMS_WebControl_pro_API_responseType,
 )
-from .store import ActionSettings, TravelDirection, valid_percent
+from .store import ActionSettings, TravelDirection
 from .travel import (
     CoverModel,
     Measurement,
-    closed_tilts,
+    closed_rotations,
     open_rotation,
-    open_tilt,
-    rotation_to_tilt,
-    tilt_angles,
-    tilt_to_rotation,
+    valid_percentage,
+    valid_rotation,
 )
 
 if TYPE_CHECKING:
@@ -170,13 +168,11 @@ class Action:
             self._overwrites[_MAX_VALUE] = rotation
 
     def _restore_model(self, state: dict[str, Any]) -> None:
-        tilt = valid_percent(state.get("tilt"))
-        target_tilt = valid_percent(state.get("target_tilt"))
         self.model.restore(
-            valid_percent(state.get("position")),
-            None if tilt is None else int(tilt),
-            valid_percent(state.get("target_position")),
-            None if target_tilt is None else int(target_tilt),
+            valid_percentage(state.get("percentage")),
+            valid_rotation(state.get("rotation")),
+            valid_percentage(state.get("target_percentage")),
+            valid_rotation(state.get("target_rotation")),
         )
 
     def _publish(self) -> None:
@@ -239,55 +235,46 @@ class Action:
         self._overwrites.pop(_MAX_VALUE, None)
         await self.sync()
 
-    def rotation_to_tilt(self, rotation: float) -> int:
-        """Convert a rotation to a tilt (0 closed, 100 open) with the limits in use."""
-        return rotation_to_tilt(rotation, *self.rotation_range)
-
-    def tilt_to_rotation(self, tilt: float) -> int:
-        """Convert a tilt (0 closed, 100 open) to a rotation with the limits in use."""
-        return tilt_to_rotation(tilt, *self.rotation_range)
-
     @property
     def open_rotation(self) -> int:
         """Return the rotation of open slats, closest to 0 within the limits in use."""
         return open_rotation(*self.rotation_range)
 
     @property
-    def open_tilt(self) -> int:
-        """Return the tilt of open slats with the limits in use."""
-        return open_tilt(*self.rotation_range)
+    def closed_rotations(self) -> list[int]:
+        """Return the rotations of closed slats with the limits in use.
 
-    @property
-    def closed_tilts(self) -> list[int]:
-        """Return the tilts of closed slats with the limits in use, see closed_tilts."""
-        return closed_tilts(*self.rotation_range)
-
-    @property
-    def tilt_angles(self) -> tuple[int, int] | None:
-        """Return the slat angles in degrees at tilt 0 and at tilt 100.
-
-        None if the limits in use do not give two different angles.
+        See closed_rotations in travel.py, the first is the one to close to.
         """
-        return tilt_angles(*self.rotation_range)
+        return closed_rotations(*self.rotation_range)
 
-    def start_move(self, now: float, target: float, tilt: int | None = None) -> float:
-        """Handle an accepted drive command with the stored travel times.
+    def start_move(
+        self,
+        now: float,
+        target: float,
+        rotation: int | None = None,
+        *,
+        rotation_range: tuple[float, float] | None = None,
+    ) -> float:
+        """Handle an accepted drive command to a percentage with the stored travel times.
 
-        Returns the delay in seconds until the settle poll.
+        See CoverModel.start_move. Returns the delay in seconds until the
+        settle poll.
         """
         return self.model.start_move(
             now,
             target,
             self._settings.travel_time(TravelDirection.OPEN),
             self._settings.travel_time(TravelDirection.CLOSE),
-            tilt,
+            rotation,
+            rotation_range=rotation_range,
         )
 
     def apply_measurement(
-        self, now: float, position: int | None, tilt: int | None
+        self, now: float, percentage: float | None, rotation: int | None
     ) -> Measurement:
-        """Take over a measured position or tilt unless a drive is running."""
-        return self.model.apply_measurement(now, position, tilt)
+        """Take over a measured percentage or rotation unless a drive is running."""
+        return self.model.apply_measurement(now, percentage, rotation)
 
     async def sync(self) -> None:
         """Store changes of overwrites, settings and state.

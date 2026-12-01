@@ -121,12 +121,12 @@ async def test_stored_data_is_known_without_a_sync(
 ) -> None:
     """A new action has its stored data as soon as the client created it."""
     write_file(tmp_path, SETTINGS_FILE, {"settings": {"travel_time_open": 20.0}})
-    write_file(tmp_path, STATE_FILE, {"position": 40})
+    write_file(tmp_path, STATE_FILE, {"percentage": 40})
 
     action = await new_action(make_control, tmp_path)
 
     assert action.settings == ActionSettings(20.0, 0.0)
-    assert action.model.position_int == 40
+    assert action.model.percentage_int == 40
 
 
 async def test_set_travel_time_keeps_other_direction(
@@ -170,7 +170,7 @@ async def test_drive_actions_are_independent(
     await first.sync()
 
     assert second.settings == ActionSettings()
-    assert second.model.position is None
+    assert second.model.percentage is None
     assert list(stored_settings(tmp_path)) == [ACTION]
     assert list(stored_state(tmp_path)) == [ACTION]
 
@@ -187,7 +187,7 @@ async def test_settings_and_state_are_stored_in_their_own_file(
     assert stored_settings(tmp_path) == {
         ACTION: {"settings": {"travel_time_open": 40.0, "travel_time_close": 0.0}}
     }
-    assert stored_state(tmp_path) == {ACTION: {"position": 70}}
+    assert stored_state(tmp_path) == {ACTION: {"percentage": 70}}
 
 
 async def test_state_change_does_not_write_the_settings(
@@ -209,15 +209,15 @@ async def test_state_change_does_not_write_the_settings(
 async def test_state_survives_restart(
     make_control: ControlFactory, tmp_path: Path
 ) -> None:
-    """Position and tilt are restored after a restart and marked as restored."""
+    """Percentage and rotation are restored after a restart and marked restored."""
     action = await new_action(make_control, tmp_path)
-    action.apply_measurement(0.0, 35, 20)
+    action.apply_measurement(0.0, 35, -20)
     await action.sync()
 
     restarted = await new_action(make_control, tmp_path)
 
-    assert restarted.model.position_int == 35
-    assert restarted.model.tilt == 20
+    assert restarted.model.percentage_int == 35
+    assert restarted.model.rotation == -20
     assert restarted.model.source is PositionSource.RESTORED
 
 
@@ -227,14 +227,14 @@ async def test_running_drive_is_restored_at_its_target(
     """A drive that was running at shutdown is restored at its target."""
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.CLOSE, 40)
-    action.apply_measurement(0.0, 100, 100)
-    action.start_move(0.0, 0, tilt=0)
+    action.apply_measurement(0.0, 0, -75)
+    action.start_move(0.0, 100, 75)
     await action.sync()
 
     restarted = await new_action(make_control, tmp_path)
 
-    assert restarted.model.position_int == 0
-    assert restarted.model.tilt == 0
+    assert restarted.model.percentage_int == 100
+    assert restarted.model.rotation == 75
     assert restarted.settings.travel_time_close == 40
 
 
@@ -244,9 +244,9 @@ async def test_start_move_uses_stored_travel_times(
     """The drive duration follows the stored time of the direction."""
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.CLOSE, 50)
-    action.apply_measurement(0.0, 100, 100)
+    action.apply_measurement(0.0, 0, -75)
 
-    delay = action.start_move(10.0, 0)
+    delay = action.start_move(10.0, 100)
 
     assert delay == 52.0
     assert action.model.is_closing
@@ -286,8 +286,8 @@ async def test_destination_sync_writes_each_file_once(
 
     assert writes == [DEST_STATE]
     assert stored_state(tmp_path) == {
-        ACTION: {"position": 10},
-        str(SECOND_ACTION_ID): {"position": 20},
+        ACTION: {"percentage": 10},
+        str(SECOND_ACTION_ID): {"percentage": 20},
     }
 
 
@@ -407,7 +407,7 @@ async def test_removed_settings_keep_the_state_file(
     await action.set_travel_time(TravelDirection.OPEN, 0)
 
     assert not (dest_dir(tmp_path) / SETTINGS_FILE).exists()
-    assert stored_state(tmp_path) == {ACTION: {"position": 70}}
+    assert stored_state(tmp_path) == {ACTION: {"percentage": 70}}
 
 
 async def test_concurrent_writes_keep_a_valid_file(
@@ -480,7 +480,7 @@ async def test_diag_contains_settings_and_model(
     diag = action.diag()
 
     assert diag["settings"] == {"travel_time_open": 30.0, "travel_time_close": 0.0}
-    assert diag["model"]["position"] == 60
+    assert diag["model"]["percentage"] == 60
     assert diag["model"]["source"] == "measured"
 
 
@@ -500,22 +500,23 @@ async def test_file_that_is_no_text_falls_back_to_defaults(
 @pytest.mark.parametrize(
     "state",
     [
-        {"position": "abc"},
-        {"position": 140},
-        {"position": True},
-        {"target_position": -1, "tilt": "x"},
+        {"percentage": "abc"},
+        {"percentage": 140},
+        {"percentage": True},
+        {"target_percentage": -1, "rotation": "x"},
+        {"position": 40, "tilt": 20},
     ],
 )
 async def test_invalid_stored_state_is_ignored(
     make_control: ControlFactory, tmp_path: Path, state: dict[str, object]
 ) -> None:
-    """A stored position that is no percentage is not restored."""
+    """A stored value that is no percentage, or a key of 0.6.0, is not restored."""
     write_file(tmp_path, STATE_FILE, state)
 
     action = await new_action(make_control, tmp_path)
 
-    assert action.model.position is None
-    assert action.model.tilt is None
+    assert action.model.percentage is None
+    assert action.model.rotation is None
 
 
 async def test_failed_write_is_tried_again_with_the_next_sync(

@@ -57,13 +57,6 @@ class ActionSettings:
         return cls(**{f.name: _valid_seconds(data.get(f.name)) for f in fields(cls)})
 
 
-def valid_percent(value: Any) -> float | None:
-    """Return a stored position or tilt, None if it is no number from 0 to 100."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return float(value) if 0 <= value <= 100 else None
-
-
 def _valid_seconds(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return 0.0

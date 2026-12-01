@@ -1,0 +1,177 @@
+"""Commands of a cover that keep a running drive and its rotation together.
+
+The hub runs only the last command of a destination and aborts a running one.
+A rotation during a drive is therefore sent together with the drive to its
+target, and a drive soon after a rotation repeats the rotation. Commands of
+one destination are sent one after the other, so each one sees the result of
+the one before.
+"""
+
+import asyncio
+import math
+from time import monotonic
+from typing import TYPE_CHECKING
+
+from .action import Action, ActionList
+from .const import (
+    WMS_WebControl_pro_API_actionDescription,
+    WMS_WebControl_pro_API_actionType,
+    WMS_WebControl_pro_API_responseType,
+)
+from .travel import CoverModel, Measurement
+
+if TYPE_CHECKING:
+    from .destination import Destination
+
+
+class Cover:
+    """A drive action of a destination and, for a slat drive, its rotation.
+
+    Units are those of the hub: the percentage of the drive is 0 open and 100
+    closed, the rotation is in degrees. Every command returns the delay in
+    seconds until the status should be requested to check the result. A
+    command that the hub rejects raises a WebControlProError and leaves the
+    model unchanged.
+    """
+
+    def __init__(
+        self, dest: Destination, drive: Action, rotation: Action | None
+    ) -> None:
+        """Create the commands, see Destination.cover."""
+        self._dest = dest
+        self._drive = drive
+        self._rotation = rotation
+        self._lock: asyncio.Lock = dest._command_lock
+
+    @property
+    def drive(self) -> Action:
+        """Return the drive action."""
+        return self._drive
+
+    @property
+    def rotation(self) -> Action | None:
+        """Return the rotation action of a slat drive, else None."""
+        return self._rotation
+
+    @property
+    def model(self) -> CoverModel:
+        """Return the movement model of the drive."""
+        return self._drive.model
+
+    def advance(self) -> bool:
+        """Move the displayed percentage to now, True if a drive ended with it."""
+        return self.model.advance(monotonic())
+
+    def apply_measurement(
+        self, percentage: float | None, rotation: int | None
+    ) -> Measurement:
+        """Take over a measured percentage or rotation unless a drive is running."""
+        return self._drive.apply_measurement(monotonic(), percentage, rotation)
+
+    async def move(self, percentage: float, rotation: float | None = None) -> float:
+        """Drive to a percentage (0 open, 100 closed) and, if given, turn the slats.
+
+        Without a rotation, a slat drive sends the first of these: the
+        rotation sent within combine_window, the minimum rotation when it
+        opens fully and the maximum when it closes fully like the hub does,
+        the rotation of the running drive. A rotation for a drive without
+        slats raises NotImplementedError.
+        """
+        async with self._lock:
+            turn: int | None = None
+            remember = False
+            if rotation is not None:
+                self._require_rotation()
+                turn, remember = round(rotation), True
+            elif self._rotation is not None:
+                turn = self._rotation_for_move(percentage)
+            return await self._move(percentage, turn, remember)
+
+    async def open(self) -> float:
+        """Open the cover, drive to 0 %."""
+        return await self.move(0)
+
+    async def close(self) -> float:
+        """Close the cover, drive to 100 %."""
+        return await self.move(100)
+
+    async def set_rotation(self, rotation: float) -> float:
+        """Turn the slats to a rotation in degrees."""
+        self._require_rotation()
+        return await self._turn(round(rotation))
+
+    async def open_slats(self) -> float:
+        """Turn the slats to the open rotation of the limits in use."""
+        return await self._turn(self._require_rotation().open_rotation)
+
+    async def close_slats(self) -> float:
+        """Turn the slats to the first closed rotation of the limits in use."""
+        return await self._turn(self._require_rotation().closed_rotations[0])
+
+    async def stop(self) -> float:
+        """Stop the drive and the rotation, the hub has one stop for both."""
+        action = self._dest.action(
+            WMS_WebControl_pro_API_actionDescription.ManualCommand,
+            WMS_WebControl_pro_API_actionType.Stop,
+        )
+        async with self._lock:
+            await action.prep()(
+                responseType=WMS_WebControl_pro_API_responseType.Detailed
+            )
+            delay = self.model.stop(monotonic())
+            await self._drive.sync()
+            return delay
+
+    def _require_rotation(self) -> Action:
+        if self._rotation is None:
+            raise NotImplementedError(f"{self._drive} of {self._dest} cannot rotate")
+        return self._rotation
+
+    def _rotation_for_move(self, percentage: float) -> int | None:
+        """Return the rotation to send with a drive that brings none."""
+        if (recent := self.model.recent_rotation(monotonic())) is not None:
+            return recent
+        minimum, maximum = self._require_rotation().rotation_range
+        if percentage == 0:
+            return math.floor(minimum + 0.5)
+        if percentage == 100:
+            return math.floor(maximum + 0.5)
+        return self.model.pending_rotation
+
+    async def _move(
+        self, percentage: float, rotation: int | None, remember: bool
+    ) -> float:
+        await self._send(percentage, rotation)
+        now = monotonic()
+        delay = self._drive.start_move(
+            now,
+            percentage,
+            rotation,
+            rotation_range=(
+                None if self._rotation is None else self._rotation.rotation_range
+            ),
+        )
+        if remember and rotation is not None:
+            self.model.remember_rotation(now, rotation)
+        await self._drive.sync()
+        return delay
+
+    async def _turn(self, rotation: int) -> float:
+        async with self._lock:
+            target = self.model.drive_target
+            if target is not None and self.model.drive_running(monotonic()):
+                return await self._move(target, rotation, True)
+            await self._send(None, rotation)
+            now = monotonic()
+            delay = self.model.set_rotation(now, rotation)
+            self.model.remember_rotation(now, rotation)
+            await self._drive.sync()
+            return delay
+
+    async def _send(self, percentage: float | None, rotation: int | None) -> None:
+        actions = ActionList(self._dest._control)
+        if percentage is not None:
+            actions += self._drive.prep(percentage=round(percentage))
+        if rotation is not None:
+            actions += self._require_rotation().prep(rotation=rotation)
+        await actions()
