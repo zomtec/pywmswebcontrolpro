@@ -14,6 +14,7 @@ from .const import (
     WMS_WebControl_pro_API_animationType,
     WMS_WebControl_pro_API_drivingCause,
 )
+from .cover import Cover
 from .exceptions import WebControlProError
 from .refresh import (
     ERROR_RADIO_BUSY,
@@ -57,6 +58,10 @@ class Destination:
         self._blocking = None
         self._status: dict[str, Any] = {}
         self._stats = RefreshStats(window=control.stats_window.total_seconds())
+        # The hub runs only the last command of a destination, its commands
+        # are sent one after the other.
+        self._command_lock = asyncio.Lock()
+        self._covers: dict[int, Cover] = {}
 
     def __str__(self) -> str:
         return self.name
@@ -282,6 +287,27 @@ class Destination:
             f"Failed to find action with description {description} "
             f"and type {type_name} in {self} ({self._id})"
         )
+
+    def cover(
+        self, actionDescription: WMS_WebControl_pro_API_actionDescription
+    ) -> Cover:
+        """Return the commands of the cover moved by the matching drive action.
+
+        A slat drive gets the rotation of the destination as well. Raises
+        NotImplementedError if the destination has no such drive.
+        """
+        drive = self.action(actionDescription)
+        if (cover := self._covers.get(drive.id)) is None:
+            rotation = None
+            if (
+                actionDescription is WMS_WebControl_pro_API_actionDescription.SlatDrive
+                and self.hasAction(WMS_WebControl_pro_API_actionDescription.SlatRotate)
+            ):
+                rotation = self.action(
+                    WMS_WebControl_pro_API_actionDescription.SlatRotate
+                )
+            cover = self._covers[drive.id] = Cover(self, drive, rotation)
+        return cover
 
     def diag(self) -> dict[str, Any]:
         """Return the destination for the diagnostics."""
