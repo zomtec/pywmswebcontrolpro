@@ -15,6 +15,9 @@ Added:
   `is_on` and `brightness`. A command keeps the state it set also when no status came
   through before, for example after a radio busy answer, waits for the other commands of
   the destination and returns the seconds until the status should be requested.
+- `Cover.can_stop` tells whether the destination has a stop command. Without one
+  `Cover.stop()` raises `NotImplementedError`, so a user interface can leave the stop
+  out.
 
 Changed:
 

@@ -187,7 +187,9 @@ with commands that keep the two together:
 - A new drive while a drive with a rotation runs takes that rotation along.
 - `move(percentage, rotation)` sends both in one command.
 - `stop()` stops drive and rotation, the hub has one stop command for both. Nothing that
-  was sent before is repeated after a stop.
+  was sent before is repeated after a stop. A destination without a stop command raises
+  `NotImplementedError`, `can_stop` tells beforehand. Whether such destinations exist is
+  not known.
 - Commands of one destination wait for each other, so the second of two commands that
   arrive together sees the result of the first.
 
