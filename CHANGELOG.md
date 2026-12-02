@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.10.0 (unreleased)
+## 0.10.1 (unreleased)
+
+Fixed:
+
+- The slats of a slat drive turn to the rotation of the direction while the cover
+  drives, not before it: one motor drives the cover and turns the slats, and the
+  travel times include the turn. Only the turn to the rotation sent with a drive
+  follows after the target. A drive ends and is polled that much earlier.
+
+## 0.10.0
 
 Changed:
 

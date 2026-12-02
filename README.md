@@ -192,11 +192,11 @@ The windows are `TravelSettings.combine_window` and
 `TravelSettings.combine_window_untimed`. A drive that the library did not send, for
 example from a wall switch, is not known and not taken along.
 
-A drive of a slat drive has three phases in the model, as the hub runs them: the slats
-turn to the minimum rotation before the cover drives up and to the maximum before it
-drives down, then the cover drives, then the slats turn to the rotation sent with the
-drive; without one they stay at the rotation of the direction. A rotation alone turns
-the slats in the same way. Like in the device settings of the hub, the rotation action
+One motor drives a slat drive and turns its slats. As a drive starts, the slats turn to
+the minimum rotation when the cover drives up and to the maximum when it drives down,
+while the cover drives; the travel times include this turn. After the target the hub
+turns the slats to the rotation sent with the drive; without one they stay at the
+rotation of the direction. A rotation alone turns the slats in the same way. Like in the device settings of the hub, the rotation action
 has a turn time for each direction over the whole rotation range: `OPEN` for a turn to
 the minimum rotation, `CLOSE` for a turn to the maximum (`Action.settings.turn_time`,
 1.6 seconds each by default, `Action.set_turn_time` changes one, 0 turns at once). A
