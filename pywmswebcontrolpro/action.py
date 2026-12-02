@@ -180,8 +180,8 @@ class Action:
         settings: dict[str, Any] = {}
         if self._overwrites:
             settings["overwrites"] = self._overwrites
-        if self._settings != ActionSettings():
-            settings["settings"] = asdict(self._settings)
+        if changed := self._settings.changed():
+            settings["settings"] = changed
         self._store.set_settings(self._dest.id, self._id, settings)
         self._store.set_state(
             self._dest.id,
@@ -203,6 +203,16 @@ class Action:
         self._settings = replace(
             self._settings, **{f"travel_time_{direction.value}": float(seconds)}
         )
+        await self.sync()
+
+    async def set_turn_time(self, seconds: float) -> None:
+        """Store the turn time of the slats from the minimum to the maximum rotation.
+
+        0 turns the slats at once in the movement model.
+        """
+        if not (math.isfinite(seconds) and seconds >= 0):
+            raise ValueError(f"Turn time must be a number >= 0: {seconds}")
+        self._settings = replace(self._settings, turn_time=float(seconds))
         await self.sync()
 
     @property
@@ -255,6 +265,7 @@ class Action:
         rotation: int | None = None,
         *,
         rotation_range: tuple[float, float] | None = None,
+        turn_time: float = 0.0,
     ) -> float:
         """Handle an accepted drive command to a percentage with the stored travel times.
 
@@ -268,6 +279,7 @@ class Action:
             self._settings.travel_time(TravelDirection.CLOSE),
             rotation,
             rotation_range=rotation_range,
+            turn_time=turn_time,
         )
 
     def apply_measurement(

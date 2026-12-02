@@ -102,6 +102,55 @@ def closed_rotations(minimum: float, maximum: float) -> list[int]:
     return closed or [ends[0]]
 
 
+@dataclass(frozen=True)
+class _Motion:
+    """A movement of the cover in three phases, each may take no time.
+
+    First the slats turn to the rotation of the drive, then the cover drives,
+    then the slats turn to the rotation for the end.
+    """
+
+    started_at: float
+    start: float
+    target: float
+    turn_from: int | None
+    drive_rotation: int | None
+    end_rotation: int | None
+    first_turn: float
+    drive: float
+    last_turn: float
+
+    @property
+    def duration(self) -> float:
+        return self.first_turn + self.drive + self.last_turn
+
+
+def _between(start: int | None, end: int, share: float) -> int:
+    """Return the rotation at a share of a turn, a turn from unknown ends at once."""
+    if start is None:
+        return end
+    return math.floor(start + (end - start) * share + 0.5)
+
+
+def turn_duration(
+    start: int | None,
+    end: int,
+    rotation_range: tuple[float, float],
+    turn_time: float,
+) -> float:
+    """Return the seconds the slats take from one rotation to another.
+
+    turn_time is the time from the minimum to the maximum rotation. A turn
+    from an unknown rotation takes the full turn time.
+    """
+    span = rotation_range[1] - rotation_range[0]
+    if turn_time <= 0 or span <= 0:
+        return 0.0
+    if start is None:
+        return turn_time
+    return turn_time * min(1.0, abs(end - start) / span)
+
+
 class CoverModel:
     """Displayed state of one cover in the units of the hub."""
 
@@ -111,11 +160,7 @@ class CoverModel:
         self.percentage: float | None = None
         self.rotation: int | None = None
         self.source: PositionSource | None = None
-        self._start: float | None = None
-        self._target: float | None = None
-        self._started_at: float | None = None
-        self._duration: float | None = None
-        self._pending_rotation: int | None = None
+        self._motion: _Motion | None = None
         self._drive_target: float | None = None
         self._drive_accepted_at: float | None = None
         self._drive_end: float | None = None
@@ -125,26 +170,18 @@ class CoverModel:
 
     @property
     def is_travelling(self) -> bool:
-        """Return True while a drive is interpolated."""
-        return self._target is not None
+        """Return True while a drive or a turn of the slats is calculated."""
+        return self._motion is not None
 
     @property
     def is_opening(self) -> bool:
-        """Return True while an interpolated drive moves towards open (0 %)."""
-        return (
-            self._target is not None
-            and self._start is not None
-            and self._target < self._start
-        )
+        """Return True while a calculated drive moves towards open (0 %)."""
+        return self._motion is not None and self._motion.target < self._motion.start
 
     @property
     def is_closing(self) -> bool:
-        """Return True while an interpolated drive moves towards closed (100 %)."""
-        return (
-            self._target is not None
-            and self._start is not None
-            and self._target > self._start
-        )
+        """Return True while a calculated drive moves towards closed (100 %)."""
+        return self._motion is not None and self._motion.target > self._motion.start
 
     @property
     def percentage_int(self) -> int | None:
@@ -155,22 +192,15 @@ class CoverModel:
 
     @property
     def pending_rotation(self) -> int | None:
-        """Return the rotation sent with the running drive, if any."""
-        if self._target is None:
+        """Return the rotation for the end of the running movement, if any."""
+        if self._motion is None:
             return None
-        return self._pending_rotation
+        return self._motion.end_rotation
 
     @property
     def drive_target(self) -> float | None:
         """Return the target of the last accepted drive, None after a stop."""
         return self._drive_target
-
-    def _clear_travel(self) -> None:
-        self._start = None
-        self._target = None
-        self._started_at = None
-        self._duration = None
-        self._pending_rotation = None
 
     def _forget_commands(self) -> None:
         self._drive_target = None
@@ -216,28 +246,43 @@ class CoverModel:
     # --- Time ---
 
     def advance(self, now: float) -> bool:
-        """Move the displayed percentage to the given time.
+        """Move the displayed percentage and rotation to the given time.
 
-        Returns True if a drive reached its target with this call.
+        Returns True if a movement ended with this call.
         """
-        if (
-            self._target is None
-            or self._start is None
-            or self._started_at is None
-            or self._duration is None
-        ):
+        motion = self._motion
+        if motion is None:
             return False
-        elapsed = max(0.0, now - self._started_at)
-        if elapsed >= self._duration:
-            self.percentage = self._target
-            if self._pending_rotation is not None:
-                self.rotation = self._pending_rotation
-            self._clear_travel()
-            return True
-        self.percentage = self._start + (self._target - self._start) * (
-            elapsed / self._duration
+        elapsed = max(0.0, now - motion.started_at)
+        if elapsed < motion.first_turn and motion.drive_rotation is not None:
+            self.percentage = motion.start
+            self.rotation = _between(
+                motion.turn_from, motion.drive_rotation, elapsed / motion.first_turn
+            )
+            return False
+        # A turn without a drive starts where the slats were.
+        turn_start = (
+            motion.turn_from if motion.drive_rotation is None else motion.drive_rotation
         )
-        return False
+        elapsed -= motion.first_turn
+        if motion.drive_rotation is not None:
+            self.rotation = motion.drive_rotation
+        if elapsed < motion.drive:
+            self.percentage = motion.start + (motion.target - motion.start) * (
+                elapsed / motion.drive
+            )
+            return False
+        elapsed -= motion.drive
+        self.percentage = motion.target
+        if elapsed < motion.last_turn and motion.end_rotation is not None:
+            self.rotation = _between(
+                turn_start, motion.end_rotation, elapsed / motion.last_turn
+            )
+            return False
+        if motion.end_rotation is not None:
+            self.rotation = motion.end_rotation
+        self._motion = None
+        return True
 
     # --- Commands ---
 
@@ -250,20 +295,23 @@ class CoverModel:
         rotation: int | None = None,
         *,
         rotation_range: tuple[float, float] | None = None,
+        turn_time: float = 0.0,
     ) -> float:
         """Handle an accepted drive command to a percentage.
 
         rotation is the rotation sent for the end of the drive. With the
-        rotation range of slats, the slats show the limit of the direction
-        while the cover moves, the minimum up and the maximum down, and stay
-        there without a rotation for the end.
+        rotation range of slats, the slats first turn to the limit of the
+        direction, the minimum up and the maximum down, then the cover drives,
+        then the slats turn to the rotation for the end; without one they stay
+        at the limit. turn_time is the time of the slats from the minimum to
+        the maximum rotation.
 
         Returns the delay in seconds until the settle poll.
         """
         self.advance(now)
         target = clamp_percent(target)
         start = self.percentage
-        self._clear_travel()
+        self._motion = None
         self.source = PositionSource.CALCULATED
         self._drive_target = target
         self._drive_accepted_at = now
@@ -278,42 +326,100 @@ class CoverModel:
         distance = abs(target - start)
         if distance < 0.5:
             self.percentage = target
-            if rotation is not None:
-                self.rotation = rotation
-            return self.settings.settle_rotation
+            if rotation is None:
+                return self.settings.settle_rotation
+            return self._turn(now, rotation, rotation_range, turn_time)
 
         opening = target < start
+        drive_rotation: int | None = None
+        first_turn = last_turn = 0.0
         if rotation_range is not None:
             limit = rotation_range[0] if opening else rotation_range[1]
-            self.rotation = math.floor(limit + 0.5)
+            drive_rotation = math.floor(limit + 0.5)
+            first_turn = turn_duration(
+                self.rotation, drive_rotation, rotation_range, turn_time
+            )
+            if rotation is not None:
+                last_turn = turn_duration(
+                    drive_rotation, rotation, rotation_range, turn_time
+                )
         full_time = time_open if opening else time_close
         if full_time <= 0:
             self.percentage = target
             if rotation is not None:
                 self.rotation = rotation
+            elif drive_rotation is not None:
+                self.rotation = drive_rotation
             return self.settings.settle_unknown_travel
 
-        self._start = start
-        self._target = target
-        self._started_at = now
-        self._duration = full_time * distance / 100
-        self._drive_end = now + self._duration
-        self._pending_rotation = rotation
-        return self._duration + self.settings.settle_after_travel
-
-    def set_rotation(self, now: float, rotation: int) -> float:
-        """Handle an accepted rotation-only command, it ends a running drive."""
+        motion = _Motion(
+            started_at=now,
+            start=start,
+            target=target,
+            turn_from=self.rotation,
+            drive_rotation=drive_rotation,
+            end_rotation=rotation,
+            first_turn=first_turn,
+            drive=full_time * distance / 100,
+            last_turn=last_turn,
+        )
+        self._motion = motion
+        self._drive_end = now + motion.duration
         self.advance(now)
-        self._clear_travel()
+        return motion.duration + self.settings.settle_after_travel
+
+    def set_rotation(
+        self,
+        now: float,
+        rotation: int,
+        *,
+        rotation_range: tuple[float, float] | None = None,
+        turn_time: float = 0.0,
+    ) -> float:
+        """Handle an accepted rotation-only command, it ends a running drive.
+
+        With the rotation range and the turn time the slats turn over time.
+        """
+        self.advance(now)
+        self._motion = None
         self._forget_commands()
-        self.rotation = rotation
         self.source = PositionSource.CALCULATED
-        return self.settings.settle_rotation
+        return self._turn(now, rotation, rotation_range, turn_time)
+
+    def _turn(
+        self,
+        now: float,
+        rotation: int,
+        rotation_range: tuple[float, float] | None,
+        turn_time: float,
+    ) -> float:
+        duration = (
+            0.0
+            if rotation_range is None or self.percentage is None
+            else turn_duration(self.rotation, rotation, rotation_range, turn_time)
+        )
+        if duration <= 0 or self.percentage is None:
+            self.rotation = rotation
+            return self.settings.settle_rotation
+        self._motion = _Motion(
+            started_at=now,
+            start=self.percentage,
+            target=self.percentage,
+            turn_from=self.rotation,
+            drive_rotation=None,
+            end_rotation=rotation,
+            first_turn=0.0,
+            drive=0.0,
+            last_turn=duration,
+        )
+        if self._drive_target is not None:
+            self._drive_end = now + duration
+        return duration + self.settings.settle_after_travel
 
     def stop(self, now: float) -> float:
         """Handle an accepted stop command, percentage and rotation freeze."""
         self.advance(now)
-        self._clear_travel()
+        self._motion = None
         self._forget_commands()
         if self.percentage is not None:
             self.source = PositionSource.CALCULATED
@@ -371,13 +477,21 @@ class CoverModel:
             return
         self.source = PositionSource.RESTORED
 
+    def _target_rotation(self) -> int | None:
+        """Return the rotation at the end of the running movement, if known."""
+        if self._motion is None:
+            return None
+        if self._motion.end_rotation is not None:
+            return self._motion.end_rotation
+        return self._motion.drive_rotation
+
     def snapshot(self) -> dict[str, int | None]:
         """Return the state to store for a restart."""
         return {
             "percentage": self.percentage_int,
             "rotation": self.rotation,
             "target_percentage": (
-                int(self._target + 0.5) if self._target is not None else None
+                int(self._motion.target + 0.5) if self._motion is not None else None
             ),
-            "target_rotation": self._pending_rotation if self.is_travelling else None,
+            "target_rotation": self._target_rotation(),
         }

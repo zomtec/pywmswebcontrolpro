@@ -1,6 +1,26 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## 0.9.0 (unreleased)
+
+Added:
+
+- Turn time of the slats: the rotation action keeps the time from the minimum to the
+  maximum rotation, 1.6 seconds by default, `Action.set_turn_time` changes and stores
+  it. `turn_duration` in `travel.py` calculates a turn in proportion to the angle.
+
+Changed:
+
+- The movement model of a slat drive turns the slats over time: before a drive to the
+  rotation of the direction, after it to the rotation sent with it, and for a rotation
+  alone. Measurements are ignored and the settle poll waits until the slats stand
+  still. Until now the settle poll could catch slats that were still turning and show
+  a rotation in between. `CoverModel.start_move` and `CoverModel.set_rotation` take the
+  `rotation_range` and the `turn_time`.
+- While a drive without a rotation for the end runs, the stored target rotation is the
+  rotation of the direction.
+- `settings.json` stores only the settings that differ from the defaults.
+
+## 0.8.0
 
 Breaking changes:
 

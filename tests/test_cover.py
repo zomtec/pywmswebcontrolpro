@@ -126,10 +126,12 @@ async def control(
 
 @pytest.fixture
 async def cover(control: WebControlPro, clock: Clock) -> Cover:
-    """Return the slat drive, closed with closed slats and known travel times."""
+    """Return the slat drive, closed with closed slats, known travel times, no turn."""
     cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
     for direction in TravelDirection:
         await cover.drive.set_travel_time(direction, TRAVEL_TIME)
+    # The tests of the turn time set it themselves.
+    await cover.rotation.set_turn_time(0)
     await cover.apply_measurement(100, 75)
     return cover
 
@@ -467,3 +469,37 @@ async def test_measurement_is_stored_at_once(
     assert stored_state(tmp_path, SLAT_DEST_ID) == {
         str(DRIVE_ID): {"percentage": 42, "rotation": 15}
     }
+
+
+async def test_drive_waits_for_the_turn_of_the_slats(
+    cover: Cover, clock: Clock
+) -> None:
+    await cover.rotation.set_turn_time(1.6)
+
+    delay = await cover.move(40, rotation=0)
+
+    # Turn up 1.6 s, drive 24 s, turn to 0 0.8 s, then the settle time.
+    assert delay == pytest.approx(1.6 + 24 + 0.8 + 2)
+    clock.at(0.8)
+    cover.advance()
+    assert (cover.model.percentage_int, cover.model.rotation) == (100, 0)
+    clock.at(26)
+    assert (await cover.apply_measurement(40, -30)).applied is False
+    clock.at(26.5)
+    assert cover.advance() is True
+    assert (cover.model.percentage_int, cover.model.rotation) == (40, 0)
+
+
+async def test_rotation_alone_waits_for_the_turn(
+    cover: Cover, gateway: FakeGateway, clock: Clock
+) -> None:
+    await cover.rotation.set_turn_time(1.6)
+
+    delay = await cover.set_rotation(0)
+
+    assert commands(gateway) == [[rotate(0)]]
+    assert delay == pytest.approx(0.8 + 2)
+    assert cover.model.is_travelling
+    clock.at(0.9)
+    assert cover.advance() is True
+    assert cover.model.rotation == 0

@@ -185,7 +185,7 @@ async def test_settings_and_state_are_stored_in_their_own_file(
     await action.sync()
 
     assert stored_settings(tmp_path) == {
-        ACTION: {"settings": {"travel_time_open": 40.0, "travel_time_close": 0.0}}
+        ACTION: {"settings": {"travel_time_open": 40.0}}
     }
     assert stored_state(tmp_path) == {ACTION: {"percentage": 70}}
 
@@ -317,7 +317,7 @@ async def test_each_destination_has_its_own_files(
     assert writes == [f"{OTHER_DEST_ID}/{SETTINGS_FILE}"]
     assert stored_settings(tmp_path)[ACTION]["settings"]["travel_time_open"] == 30.0
     assert stored_settings(tmp_path, OTHER_DEST_ID) == {
-        ACTION: {"settings": {"travel_time_open": 20.0, "travel_time_close": 0.0}}
+        ACTION: {"settings": {"travel_time_open": 20.0}}
     }
 
 
@@ -376,7 +376,7 @@ async def test_overwrite_change_is_saved_with_settings(
 
     assert stored_settings(tmp_path)[ACTION] == {
         "overwrites": {"minValue": -75},
-        "settings": {"travel_time_open": 30.0, "travel_time_close": 0.0},
+        "settings": {"travel_time_open": 30.0},
     }
 
 
@@ -479,7 +479,11 @@ async def test_diag_contains_settings_and_model(
 
     diag = action.diag()
 
-    assert diag["settings"] == {"travel_time_open": 30.0, "travel_time_close": 0.0}
+    assert diag["settings"] == {
+        "travel_time_open": 30.0,
+        "travel_time_close": 0.0,
+        "turn_time": 1.6,
+    }
     assert diag["model"]["percentage"] == 60
     assert diag["model"]["source"] == "measured"
 
@@ -572,3 +576,42 @@ async def test_change_during_a_write_is_stored_with_the_next_write(
 
     stored = stored_settings(tmp_path)[ACTION]["settings"]
     assert stored["travel_time_open"] == 20.0
+
+
+async def test_turn_time_survives_restart(
+    make_control: ControlFactory, tmp_path: Path
+) -> None:
+    """A changed turn time is stored, the default of 1.6 s is not."""
+    action = await new_action(make_control, tmp_path)
+    assert action.settings.turn_time == 1.6
+
+    await action.set_turn_time(2.3)
+    restarted = await new_action(make_control, tmp_path)
+
+    assert restarted.settings.turn_time == 2.3
+    assert stored_settings(tmp_path) == {ACTION: {"settings": {"turn_time": 2.3}}}
+
+
+@pytest.mark.parametrize("seconds", [-0.1, float("nan"), float("inf")])
+async def test_invalid_turn_time_is_rejected(
+    make_control: ControlFactory, tmp_path: Path, seconds: float
+) -> None:
+    """Negative and non-finite turn times are refused."""
+    action = await new_action(make_control, tmp_path)
+
+    with pytest.raises(ValueError, match="must be a number"):
+        await action.set_turn_time(seconds)
+
+    assert is_empty(tmp_path)
+
+
+@pytest.mark.parametrize("stored", [-1, "x", True, None])
+async def test_invalid_stored_turn_time_is_the_default(
+    make_control: ControlFactory, tmp_path: Path, stored: object
+) -> None:
+    """A turn time that is no number of seconds falls back to 1.6 s."""
+    write_file(tmp_path, SETTINGS_FILE, {"settings": {"turn_time": stored}})
+
+    action = await new_action(make_control, tmp_path)
+
+    assert action.settings.turn_time == 1.6
