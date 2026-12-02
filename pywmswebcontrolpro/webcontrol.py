@@ -1,6 +1,7 @@
 """Client of the local API of the WMS WebControl pro gateway."""
 
 import asyncio
+import logging
 import pprint
 import time
 from collections.abc import Mapping
@@ -39,6 +40,9 @@ from .store import HubStore
 DEFAULT_STALE_WARNING_AFTER = timedelta(hours=24)
 DEFAULT_RETRY_DELAY = 1.0
 DEFAULT_REQUEST_SPACING = 0.5
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _names(names: object) -> list[str]:
@@ -106,6 +110,7 @@ class WebControlPro:
             "source": WMS_WebControl_pro_API_source,
         }
         data.update(kwargs)
+        _LOGGER.debug("Request to %s: %s", self._host, data)
         try:
             async with (
                 self._common_lock,
@@ -116,13 +121,19 @@ class WebControlPro:
                 response.raise_for_status()
                 answer = await response.json()
         except (ClientResponseError, ValueError) as err:
+            _LOGGER.debug("Unexpected answer to %s: %r", command, err)
             raise WebControlProResponseError(
                 f"Unexpected answer to {command}: {err!r}"
             ) from err
         except (ClientError, TimeoutError) as err:
+            _LOGGER.debug("No answer to %s: %r", command, err)
             raise WebControlProConnectionError(
                 f"No answer to {command}: {err!r}"
             ) from err
+        if command == WMS_WebControl_pro_API_command_getConfiguration:
+            _LOGGER.debug("Answer to %s received", command)
+        else:
+            _LOGGER.debug("Answer to %s: %s", command, answer)
         if not isinstance(answer, dict):
             raise WebControlProResponseError(f"Unexpected answer to {command}")
         return answer
