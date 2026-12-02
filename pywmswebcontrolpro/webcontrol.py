@@ -254,18 +254,22 @@ class WebControlPro:
         config = await self._getConfiguration()
         known = self._dests
         try:
+            # Ids are keys of several mappings and of the store, all as int.
+            configs = {int(dest["id"]): dest for dest in config["destinations"]}
             # New actions read their stored data when they are created.
-            await self._store.load([int(dest["id"]) for dest in config["destinations"]])
+            await self._store.load(list(configs))
             dests = {
-                dest["id"]: known.get(dest["id"]) or Destination(self, **dest)
-                for dest in config["destinations"]
+                dest_id: known.get(dest_id) or Destination(self, **dest)
+                for dest_id, dest in configs.items()
             }
-            rooms = {room["id"]: Room(self, **room) for room in config["rooms"]}
-            scenes = {scene["id"]: Scene(self, **scene) for scene in config["scenes"]}
+            rooms = {int(room["id"]): Room(self, **room) for room in config["rooms"]}
+            scenes = {
+                int(scene["id"]): Scene(self, **scene) for scene in config["scenes"]
+            }
             names = {
-                dest["id"]: _names(dest["names"])
-                for dest in config["destinations"]
-                if dest["id"] in known
+                dest_id: _names(dest["names"])
+                for dest_id, dest in configs.items()
+                if dest_id in known
             }
         except (KeyError, TypeError, ValueError) as err:
             raise WebControlProResponseError(

@@ -35,6 +35,13 @@ Changed:
   either cover stops both models. Before, each model ran on after a command or a stop
   for the other drive.
 
+Fixed:
+
+- Ids of destinations, rooms and scenes are taken as numbers also when the hub sends
+  them as text. `WebControlPro.dests`, `rooms` and `scenes` and the links of a room are
+  keyed by `int` like the destinations and the store, so a known destination keeps its
+  movement model over a refresh and finds its room.
+
 ## 0.10.1
 
 Fixed:

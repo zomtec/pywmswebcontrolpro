@@ -280,3 +280,29 @@ async def test_actions_of_different_destinations_are_not_equal(
 async def test_actions_of_a_destination_cannot_be_changed(dest: Destination) -> None:
     with pytest.raises(TypeError):
         dest.actions[ACTION_ID] = dest.actions[SECOND_ACTION_ID]
+
+
+async def test_ids_as_text_are_taken_as_numbers(
+    make_control: ControlFactory, gateway: FakeGateway
+) -> None:
+    """A destination keeps its object over refreshes and finds its room."""
+    config = copy.deepcopy(CONFIG_WITH_ROOM)
+    config["destinations"][0]["id"] = str(DEST_ID)
+    config["rooms"][0] |= {
+        "id": str(ROOM_ID),
+        "destinations": [str(DEST_ID)],
+        "scenes": [str(SCENE_ID)],
+    }
+    config["scenes"][0]["id"] = str(SCENE_ID)
+    gateway.config = config
+    control = make_control()
+    await control.refresh()
+    dest = control.dests[DEST_ID]
+
+    changes = await control.refresh()
+
+    assert control.dests[DEST_ID] is dest
+    assert not changes.added
+    assert not changes.removed
+    assert dest.room == control.rooms[ROOM_ID]
+    assert control.rooms[ROOM_ID].scenes == {SCENE_ID: control.scenes[SCENE_ID]}
