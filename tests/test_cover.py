@@ -23,6 +23,10 @@ type ControlFactory = Callable[..., WebControlPro]
 
 SLAT_DEST_ID = 9
 ROTATION_ONLY_DEST_ID = 10
+AWNING_DEST_ID = 11
+AWNING_ID = 0
+VALANCE_ID = 2
+AWNING_STOP_ID = 16
 DRIVE_ID = 0
 ROTATE_ID = 6
 STOP_ID = 8
@@ -84,6 +88,28 @@ CONFIG = {
             "names": ["Roof"],
             "animationType": 3,
             "actions": [ROTATE],
+        },
+        {
+            "id": AWNING_DEST_ID,
+            "names": ["Awning"],
+            "animationType": 1,
+            "actions": [
+                _action(
+                    AWNING_ID,
+                    WMS_WebControl_pro_API_actionType.Percentage,
+                    ACTION_DESC.AwningDrive,
+                ),
+                _action(
+                    VALANCE_ID,
+                    WMS_WebControl_pro_API_actionType.Percentage,
+                    ACTION_DESC.ValanceDrive,
+                ),
+                _action(
+                    AWNING_STOP_ID,
+                    WMS_WebControl_pro_API_actionType.Stop,
+                    ACTION_DESC.ManualCommand,
+                ),
+            ],
         },
     ],
     "rooms": [],
@@ -152,6 +178,15 @@ def rotate(rotation: int) -> dict[str, Any]:
         "destinationId": SLAT_DEST_ID,
         "actionId": ROTATE_ID,
         "parameters": {"rotation": rotation},
+    }
+
+
+def awning_drive(action_id: int, percentage: int) -> dict[str, Any]:
+    """Return the action that drives the awning or the valance to a percentage."""
+    return {
+        "destinationId": AWNING_DEST_ID,
+        "actionId": action_id,
+        "parameters": {"percentage": percentage},
     }
 
 
@@ -560,3 +595,89 @@ async def test_stop_soon_after_a_stop_is_not_sent_again(
     await cover.stop()
     stops = [c for c in commands(gateway) if c[0]["actionId"] == STOP_ID]
     assert len(stops) == 3
+
+
+@pytest.fixture
+async def awning(control: WebControlPro) -> tuple[Cover, Cover]:
+    """Return the awning (60 s) and the valance (10 s), both open."""
+    dest = control.dests[AWNING_DEST_ID]
+    covers = dest.cover(ACTION_DESC.AwningDrive), dest.cover(ACTION_DESC.ValanceDrive)
+    for cover, seconds in zip(covers, (60, 10), strict=True):
+        for direction in TravelDirection:
+            await cover.drive.set_travel_time(direction, seconds)
+        await cover.apply_measurement(0, None)
+    return covers
+
+
+async def test_valance_command_sends_the_running_awning_drive_again(
+    awning: tuple[Cover, Cover], gateway: FakeGateway, clock: Clock
+) -> None:
+    """Assumed: the hub runs only the last command of the destination."""
+    awning_cover, valance = awning
+    await awning_cover.close()
+    clock.at(5)
+
+    await valance.close()
+
+    assert commands(gateway) == [
+        [awning_drive(AWNING_ID, 100)],
+        [awning_drive(VALANCE_ID, 100), awning_drive(AWNING_ID, 100)],
+    ]
+    assert awning_cover.model.is_closing
+    assert awning_cover.model.percentage_int == 8
+
+
+async def test_awning_command_after_the_valance_drive_is_sent_alone(
+    awning: tuple[Cover, Cover], gateway: FakeGateway, clock: Clock
+) -> None:
+    awning_cover, valance = awning
+    await valance.close()
+    clock.at(11)
+
+    await awning_cover.close()
+
+    assert commands(gateway)[-1] == [awning_drive(AWNING_ID, 100)]
+
+
+async def test_stop_of_the_valance_stops_the_awning(
+    awning: tuple[Cover, Cover], clock: Clock, tmp_path: Path
+) -> None:
+    """Assumed: the stop of the destination stops both drives."""
+    awning_cover, valance = awning
+    await awning_cover.close()
+    clock.at(3)
+    await valance.close()
+    clock.at(6)
+
+    await valance.stop()
+    clock.at(20)
+    awning_cover.advance()
+
+    assert not awning_cover.model.is_travelling
+    assert awning_cover.model.drive_target is None
+    assert stored_state(tmp_path, AWNING_DEST_ID) == {
+        str(AWNING_ID): {"percentage": 10},
+        str(VALANCE_ID): {"percentage": 30},
+    }
+
+
+async def test_stop_of_the_awning_soon_after_the_valance_stop_is_not_sent_again(
+    awning: tuple[Cover, Cover], gateway: FakeGateway, clock: Clock
+) -> None:
+    """A command to either drive lets the next stop through."""
+    awning_cover, valance = awning
+    await awning_cover.close()
+    clock.at(5)
+    await valance.stop()
+    clock.at(5.1)
+    await awning_cover.stop()
+    await valance.close()
+    await awning_cover.stop()
+
+    stop = {"destinationId": AWNING_DEST_ID, "actionId": AWNING_STOP_ID}
+    assert commands(gateway) == [
+        [awning_drive(AWNING_ID, 100)],
+        [stop | {"parameters": {}}],
+        [awning_drive(VALANCE_ID, 100)],
+        [stop | {"parameters": {}}],
+    ]

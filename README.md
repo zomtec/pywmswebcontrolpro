@@ -110,9 +110,9 @@ Without a persist path nothing is stored.
 
 `Action.model` is the movement model of the cover driven by this action: `start_move`,
 `stop`, `set_rotation` and `apply_measurement` calculate the displayed percentage and
-rotation, which are replaced by measured values when the cover stands still. Because
-the model belongs to the drive action, an awning and its valance, which share a
-destination, move independently. After a restart the state is restored from the file
+rotation, which are replaced by measured values when the cover stands still. The model
+belongs to the drive action, so an awning and its valance, which share a destination,
+each have their own model (see "Awning and valance" below). After a restart the state is restored from the file
 and marked as `restored` until a measurement arrives.
 
 The library uses the values of the hub only: the percentage of a drive is 0 open and
@@ -191,6 +191,25 @@ with commands that keep the two together:
 
 The 0.5 seconds are `TravelSettings.combine_window`. A drive that the library did not
 send, for example from a wall switch, is not known and not taken along.
+
+### Awning and valance
+
+An awning and its valance are two drive actions (`AwningDrive`, `ValanceDrive`) of one
+destination with one stop command, `Destination.cover` returns a `Cover` for each. How
+the hub handles two drives of one destination has not been tested, nobody involved has
+an awning with a valance. Until a user reports otherwise, the library assumes that the
+hub treats them like a drive and its rotation:
+
+- A command to one drive aborts a running drive of the other. A command to the awning
+  while the valance drives therefore sends the drive of the valance to its target again
+  in the same command, and the other way round, under the rule for a running command
+  above. The model of the other drive keeps running.
+- `stop()` of either cover stops both drives, their models freeze where they are. A
+  stop of the other cover soon after it is not sent again.
+
+If the hub runs both drives independently, sending the running drive again does not
+change it. Please open an issue with what the awning and the valance do if the
+behaviour differs.
 
 One motor drives a slat drive and turns its slats. As a drive starts, the slats turn to
 the minimum rotation when the cover drives up and to the maximum when it drives down,

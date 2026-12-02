@@ -11,6 +11,11 @@ Changed:
   sent with a drive only up to 0.5 seconds after its calculated end instead of 2
   seconds. `TravelSettings.combine_window` is 0.5 seconds,
   `TravelSettings.combine_window_untimed` is gone.
+- An awning and its valance, two drives of one destination, are assumed to behave like
+  a drive and its rotation (not tested on a hub): a command to one drive sends a
+  running drive of the other to its target again in the same command, and the stop of
+  either cover stops both models. Before, each model ran on after a command or a stop
+  for the other drive.
 
 ## 0.10.1
 
