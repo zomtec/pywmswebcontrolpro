@@ -162,6 +162,14 @@ class Destination:
         await self.sync()
 
         result, values, duration = await self._request_status(retries, raise_on_error)
+        _LOGGER.debug(
+            "Status of %s (%s), %s: %s %s",
+            self,
+            self._id,
+            cause.value,
+            result.value,
+            values,
+        )
         self._record(result, cause, duration)
         return RefreshOutcome(result, values)
 

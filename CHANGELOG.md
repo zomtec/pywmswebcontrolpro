@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## 0.9.1 (unreleased)
+
+Added:
+
+- Debug logs of every request to the hub and its answer, of each status with its
+  cause, and of the movement model after each command, measurement and end of a
+  movement. Enable the logger `pywmswebcontrolpro` at level debug to follow what the
+  hub reported and what the model made of it.
+
+## 0.9.0
 
 Added:
 

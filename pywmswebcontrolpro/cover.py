@@ -8,6 +8,7 @@ the one before.
 """
 
 import asyncio
+import logging
 import math
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -22,6 +23,8 @@ from .travel import CoverModel, Measurement
 
 if TYPE_CHECKING:
     from .destination import Destination
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class Cover:
@@ -43,6 +46,10 @@ class Cover:
         self._rotation = rotation
         self._lock: asyncio.Lock = dest._command_lock
 
+    def __str__(self) -> str:
+        """Return the destination and the drive for logs."""
+        return f"{self._dest} ({self._dest.id}) {self._drive}"
+
     @property
     def drive(self) -> Action:
         """Return the drive action."""
@@ -60,7 +67,10 @@ class Cover:
 
     def advance(self) -> bool:
         """Move the displayed percentage to now, True if a drive ended with it."""
-        return self.model.advance(monotonic())
+        ended = self.model.advance(monotonic())
+        if ended:
+            _LOGGER.debug("%s: movement ended, %r", self, self.model)
+        return ended
 
     async def apply_measurement(
         self, percentage: float | None, rotation: int | None
@@ -71,6 +81,14 @@ class Cover:
         measured one even when no command or status request follows.
         """
         result = self._drive.apply_measurement(monotonic(), percentage, rotation)
+        _LOGGER.debug(
+            "%s: measured percentage %s, rotation %s, %s, %r",
+            self,
+            percentage,
+            rotation,
+            "applied" if result.applied else "ignored",
+            self.model,
+        )
         await self._drive.sync()
         return result
 
@@ -125,6 +143,7 @@ class Cover:
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
             delay = self.model.stop(monotonic())
+            _LOGGER.debug("%s: stopped, poll in %.1f s, %r", self, delay, self.model)
             await self._drive.sync()
             return delay
 
@@ -161,6 +180,14 @@ class Cover:
         delay = self._drive.start_move(now, percentage, rotation, **self._slats())
         if remember and rotation is not None:
             self.model.remember_rotation(now, rotation)
+        _LOGGER.debug(
+            "%s: drive to %s with rotation %s, poll in %.1f s, %r",
+            self,
+            percentage,
+            rotation,
+            delay,
+            self.model,
+        )
         await self._drive.sync()
         return delay
 
@@ -173,6 +200,9 @@ class Cover:
             now = monotonic()
             delay = self.model.set_rotation(now, rotation, **self._slats())
             self.model.remember_rotation(now, rotation)
+            _LOGGER.debug(
+                "%s: turn to %s, poll in %.1f s, %r", self, rotation, delay, self.model
+            )
             await self._drive.sync()
             return delay
 

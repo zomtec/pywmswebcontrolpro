@@ -166,6 +166,14 @@ class CoverModel:
         self._drive_end: float | None = None
         self._last_rotation: tuple[int, float] | None = None
 
+    def __repr__(self) -> str:
+        """Return the state of the model for debug logs."""
+        return (
+            f"CoverModel(percentage={self.percentage!r}, rotation={self.rotation!r}, "
+            f"source={self.source!r}, motion={self._motion!r}, "
+            f"drive_target={self._drive_target!r}, drive_end={self._drive_end!r})"
+        )
+
     # --- State ---
 
     @property

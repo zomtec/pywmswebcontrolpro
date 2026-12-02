@@ -503,3 +503,19 @@ async def test_rotation_alone_waits_for_the_turn(
     clock.at(0.9)
     assert cover.advance() is True
     assert cover.model.rotation == 0
+
+
+async def test_commands_and_measurements_are_logged(
+    cover: Cover, clock: Clock, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG", logger="pywmswebcontrolpro")
+
+    await cover.move(40)
+    clock.at(30)
+    await cover.apply_measurement(42, 15)
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(m.startswith("Request to ") and "'action'" in m for m in messages)
+    assert any("Blind (9) " in m and "drive to 40 with rotation" in m for m in messages)
+    assert any("measured percentage 42, rotation 15, applied" in m for m in messages)
+    assert any("Answer to action: " in m for m in messages)
