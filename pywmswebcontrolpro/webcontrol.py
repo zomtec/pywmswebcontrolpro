@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import pprint
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -14,8 +13,6 @@ from typing import Any
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 
 from .const import (
-    WMS_WebControl_pro_API_actionDescription,
-    WMS_WebControl_pro_API_actionType,
     WMS_WebControl_pro_API_command_action,
     WMS_WebControl_pro_API_command_getConfiguration,
     WMS_WebControl_pro_API_command_getStatus,
@@ -337,49 +334,3 @@ class WebControlPro:
     def scenes(self) -> Mapping[int, Scene]:
         """Return the scenes by id."""
         return MappingProxyType(self._scenes)
-
-
-async def async_main_test() -> None:
-    """Run the example against a gateway named webcontrol."""
-    async with ClientSession() as session:
-        control = WebControlPro("webcontrol", session)
-        pprint.pprint(await control.ping())
-        await control.refresh()
-
-        for dest in control.dests.values():
-            print((dest.room, dest, dest.animationType))
-            await dest.refresh()
-            for action in dest.actions.values():
-                print((action, action._attrs, action._params))
-
-        for scene in control.scenes.values():
-            print(scene)
-            if scene.name == "Licht an":
-                response = await scene()
-                print(response)
-
-        action = control.dest("Licht").action(
-            WMS_WebControl_pro_API_actionDescription.LightDimming,
-            WMS_WebControl_pro_API_actionType.Percentage,
-        )
-        print(action)
-        response = await action(
-            percentage=0, responseType=WMS_WebControl_pro_API_responseType.Detailed
-        )
-        print(response)
-
-        action_list = action.prep(percentage=100)
-        action_list += action.prep(percentage=0)
-        print(action_list)
-        response = await action_list(
-            responseType=WMS_WebControl_pro_API_responseType.Detailed
-        )
-        print(response)
-
-        pprint.pprint(control.diag())
-
-
-if __name__ == "__main__":
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    loop.run_until_complete(async_main_test())

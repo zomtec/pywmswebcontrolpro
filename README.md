@@ -15,7 +15,41 @@ project's contributors; see the git history for details. The license text is in
 
 ## Example usage
 
-See the main section in `pywmswebcontrolpro/webcontrol.py`.
+```python
+import asyncio
+
+from aiohttp import ClientSession
+
+from pywmswebcontrolpro.const import WMS_WebControl_pro_API_actionDescription
+from pywmswebcontrolpro.webcontrol import WebControlPro
+
+
+async def main() -> None:
+    async with ClientSession() as session:
+        hub = WebControlPro("webcontrol", session, persist="wms-data")
+        print("Ping:", await hub.ping())
+        await hub.refresh()
+
+        for dest in hub.dests.values():
+            outcome = await dest.refresh()
+            print(dest.room, dest, dest.animationType.name, outcome.result.value)
+
+        blind = hub.dest("Blind").cover(
+            WMS_WebControl_pro_API_actionDescription.SlatDrive
+        )
+        delay = await blind.move(50, rotation=0)
+        print("Check the blind in", delay, "seconds")
+
+        await hub.dest("Light").light().turn_on()
+
+        for scene in hub.scenes.values():
+            print(scene.room, scene)
+
+
+asyncio.run(main())
+```
+
+`WebControlPro.diag()` returns everything the client knows, for example for a bug report.
 
 ## Status refresh
 

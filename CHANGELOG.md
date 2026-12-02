@@ -21,6 +21,9 @@ Added:
 
 Changed:
 
+- The example in `pywmswebcontrolpro/webcontrol.py` (`async_main_test()` and the main
+  section) is gone, it used private attributes. The README has an example with the
+  public API only.
 - `Destination.actions` is a read-only mapping like the other collections of the
   library, the actions cannot be replaced or removed through it.
 - One rule decides when a drive and a rotation are sent together: while the first
