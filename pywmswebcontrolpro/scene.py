@@ -3,9 +3,14 @@
 from typing import TYPE_CHECKING, Any
 
 from .room import Room
+from .travel import TravelSettings
 
 if TYPE_CHECKING:
     from .webcontrol import WebControlPro
+
+# The hub does not tell which destinations a scene moves or for how long, so
+# the status is requested after the delay of a drive of unknown duration.
+SETTLE_AFTER_SCENE = TravelSettings().settle_unknown_travel
 
 
 class Scene:
@@ -60,6 +65,16 @@ class Scene:
     async def __call__(self, **kwargs: Any) -> Any:
         """Execute the scene and return the answer of the gateway."""
         return await self._control._sceneActions(self._id, **kwargs)
+
+    async def execute(self) -> float:
+        """Execute the scene.
+
+        Returns the delay in seconds until the status of every destination
+        should be requested. A scene that the hub rejects raises a
+        WebControlProError.
+        """
+        await self._control._sceneActions(self._id)
+        return SETTLE_AFTER_SCENE
 
     def diag(self) -> dict[str, Any]:
         """Return the scene for the diagnostics."""
