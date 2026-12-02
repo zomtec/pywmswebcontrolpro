@@ -2,6 +2,12 @@
 
 ## 0.11.0 (unreleased)
 
+Breaking changes:
+
+- `TravelSettings.combine_window_untimed` is gone. `TravelSettings.combine_window`
+  (now 0.5 seconds) applies to drives and rotations with and without a travel or turn
+  time.
+
 Added:
 
 - `Destination.light()` and `Destination.load()` return the commands of a light (with
@@ -17,8 +23,7 @@ Changed:
   or turn time, up to 0.5 seconds after the hub accepted it. A drive repeats a rotation
   only while the rotation runs, not for 2 seconds after it was sent, and a rotation is
   sent with a drive only up to 0.5 seconds after its calculated end instead of 2
-  seconds. `TravelSettings.combine_window` is 0.5 seconds,
-  `TravelSettings.combine_window_untimed` is gone.
+  seconds.
 
 ## 0.10.1
 

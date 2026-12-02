@@ -136,6 +136,8 @@ The library works around it in `pywmswebcontrolpro/action.py`:
   themselves (-127 and 127) are never learned.
 - `Action.set_rotation_range` overwrites the limits, `Action.reset_rotation_range`
   returns to the default. Both are stored in `settings.json`.
+- A learned limit is stored as an overwrite too, so learned and set limits cannot be
+  told apart. `Action.reset_rotation_range` removes both.
 
 The workaround ends by itself when a firmware reports other limits. It can be removed
 from the library once such a firmware is available.
