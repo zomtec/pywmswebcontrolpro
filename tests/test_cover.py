@@ -17,7 +17,7 @@ from pywmswebcontrolpro.refresh import ERROR_RADIO_BUSY
 from pywmswebcontrolpro.store import TravelDirection
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
-from .conftest import DEST_ID, FakeGateway, stored_state
+from .conftest import DEST_ID, STATUS_BUSY, FakeGateway, stored_state
 
 type ControlFactory = Callable[..., WebControlPro]
 
@@ -518,4 +518,16 @@ async def test_commands_and_measurements_are_logged(
     assert any(m.startswith("Request to ") and "'action'" in m for m in messages)
     assert any("Blind (9) " in m and "drive to 40 with rotation" in m for m in messages)
     assert any("measured percentage 42, rotation 15, applied" in m for m in messages)
-    assert any("Answer to action: " in m for m in messages)
+    assert any(m.startswith("Answer to action after ") for m in messages)
+
+
+async def test_command_waits_for_a_running_status_request(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    gateway.status_delay = gateway.command_delay = 0.01
+    gateway.status_answers = [STATUS_BUSY]
+
+    await asyncio.gather(control.dests[DEST_ID].refresh(), cover.set_rotation(-37))
+
+    assert gateway.most_in_flight == 1
+    assert [r["command"] for r in gateway.requests[-2:]] == ["getStatus", "action"]

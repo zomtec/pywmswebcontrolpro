@@ -109,11 +109,19 @@ class BadBody:
 class FakeRequest:
     """Async context manager returned by the fake session."""
 
-    def __init__(self, answer: Any, delay: float = 0) -> None:
+    def __init__(
+        self, answer: Any, delay: float = 0, gateway: FakeGateway | None = None
+    ) -> None:
         self._answer = answer
         self._delay = delay
+        self._gateway = gateway
 
     async def __aenter__(self) -> FakeResponse:
+        if self._gateway is not None:
+            self._gateway.in_flight += 1
+            self._gateway.most_in_flight = max(
+                self._gateway.most_in_flight, self._gateway.in_flight
+            )
         if self._delay:
             await asyncio.sleep(self._delay)
         if isinstance(self._answer, Exception):
@@ -128,7 +136,8 @@ class FakeRequest:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        return None
+        if self._gateway is not None:
+            self._gateway.in_flight -= 1
 
 
 class FakeGateway:
@@ -139,8 +148,12 @@ class FakeGateway:
         self.requests: list[dict[str, Any]] = []
         self.config: Any = CONFIG
         self.command_answer: Any = {"status": 0}
-        # Seconds the gateway takes to answer a command.
+        # Seconds the gateway takes to answer a command or a status request.
         self.command_delay = 0.0
+        self.status_delay = 0.0
+        # Requests the gateway works on at the same time, and the most of them.
+        self.in_flight = 0
+        self.most_in_flight = 0
 
     def post(self, url: str, json: dict[str, Any], timeout: int) -> FakeRequest:
         """Answer one request of the library."""
@@ -148,8 +161,8 @@ class FakeGateway:
         if json["command"] == "getConfiguration":
             return FakeRequest(self.config)
         if json["command"] == "getStatus":
-            return FakeRequest(self.status_answers.pop(0))
-        return FakeRequest(self.command_answer, self.command_delay)
+            return FakeRequest(self.status_answers.pop(0), self.status_delay, self)
+        return FakeRequest(self.command_answer, self.command_delay, self)
 
     @property
     def status_requests(self) -> int:
