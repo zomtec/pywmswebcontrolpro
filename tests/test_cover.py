@@ -531,3 +531,21 @@ async def test_command_waits_for_a_running_status_request(
 
     assert gateway.most_in_flight == 1
     assert [r["command"] for r in gateway.requests[-2:]] == ["getStatus", "action"]
+
+
+async def test_stop_soon_after_a_stop_is_not_sent_again(
+    cover: Cover, gateway: FakeGateway, clock: Clock
+) -> None:
+    await cover.move(40)
+    clock.at(5)
+    await cover.stop()
+    clock.at(5.1)
+
+    assert await cover.stop() == pytest.approx(2)
+
+    clock.at(7)
+    await cover.stop()
+    await cover.move(60)
+    await cover.stop()
+    stops = [c for c in commands(gateway) if c[0]["actionId"] == STOP_ID]
+    assert len(stops) == 3

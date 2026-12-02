@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.9.2 (unreleased)
+## 0.9.3 (unreleased)
+
+Changed:
+
+- A status request waits until 2 seconds after the last command to the hub
+  (`command_spacing`, `DEFAULT_COMMAND_SPACING`). The hub accepts a command at once and
+  sends it on the radio afterwards; a status request right after it was answered with
+  radio busy in live tests.
+- A stop within 1 second after a stop of the same cover, with no other command
+  between, is not sent again (`TravelSettings.stop_repeat_window`).
+
+## 0.9.2
 
 Changed:
 

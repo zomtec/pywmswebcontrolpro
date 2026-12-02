@@ -39,6 +39,9 @@ class TravelSettings:
     # counts as running only this long. Automations and scenes send their
     # commands right after each other.
     combine_window_untimed: float = 0.5
+    # A second stop this soon after a stop, with no command between, is not
+    # sent again: the hub already stops, it would only add radio traffic.
+    stop_repeat_window: float = 1.0
 
 
 @dataclass(frozen=True)

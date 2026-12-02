@@ -45,6 +45,7 @@ class Cover:
         self._drive = drive
         self._rotation = rotation
         self._lock: asyncio.Lock = dest._command_lock
+        self._stopped_at: float | None = None
 
     def __str__(self) -> str:
         """Return the destination and the drive for logs."""
@@ -139,10 +140,19 @@ class Cover:
             WMS_WebControl_pro_API_actionType.Stop,
         )
         async with self._lock:
+            now = monotonic()
+            if (
+                self._stopped_at is not None
+                and now - self._stopped_at <= self.model.settings.stop_repeat_window
+            ):
+                _LOGGER.debug("%s: stop just sent, not sent again", self)
+                return self.model.settings.settle_after_stop
             await action.prep()(
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
-            delay = self.model.stop(monotonic())
+            now = monotonic()
+            self._stopped_at = now
+            delay = self.model.stop(now)
             _LOGGER.debug("%s: stopped, poll in %.1f s, %r", self, delay, self.model)
             await self._drive.sync()
             return delay
@@ -207,6 +217,7 @@ class Cover:
             return delay
 
     async def _send(self, percentage: float | None, rotation: int | None) -> None:
+        self._stopped_at = None
         actions = ActionList(self._dest._control)
         if percentage is not None:
             actions += self._drive.prep(percentage=round(percentage))
