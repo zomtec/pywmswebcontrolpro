@@ -616,26 +616,10 @@ async def test_invalid_stored_turn_time_is_the_default(
     write_file(
         tmp_path,
         SETTINGS_FILE,
-        {"settings": {"turn_time_open": stored, "turn_time": stored}},
+        {"settings": {"turn_time_open": stored, "turn_time_close": stored}},
     )
 
     action = await new_action(make_control, tmp_path)
 
     assert action.settings.turn_time(TravelDirection.OPEN) == 1.6
     assert action.settings.turn_time(TravelDirection.CLOSE) == 1.6
-
-
-async def test_single_stored_turn_time_applies_to_both_directions(
-    make_control: ControlFactory, tmp_path: Path
-) -> None:
-    """The one turn time of 0.9 becomes the time of both directions."""
-    write_file(tmp_path, SETTINGS_FILE, {"settings": {"turn_time": 2.0}})
-
-    action = await new_action(make_control, tmp_path)
-    await action.set_turn_time(TravelDirection.OPEN, 1.0)
-
-    assert action.settings.turn_time(TravelDirection.OPEN) == 1.0
-    assert action.settings.turn_time(TravelDirection.CLOSE) == 2.0
-    assert stored_settings(tmp_path) == {
-        ACTION: {"settings": {"turn_time_open": 1.0, "turn_time_close": 2.0}}
-    }

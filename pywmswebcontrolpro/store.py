@@ -79,16 +79,9 @@ class ActionSettings:
         default = cls()
         if not isinstance(data, dict):
             return default
-        # 0.9 stored one turn time for both directions.
-        turn_time = _valid_seconds(data.get("turn_time"), DEFAULT_TURN_TIME)
         return cls(
             **{
-                f.name: _valid_seconds(
-                    data.get(f.name),
-                    turn_time
-                    if f.name.startswith("turn_time_")
-                    else getattr(default, f.name),
-                )
+                f.name: _valid_seconds(data.get(f.name), getattr(default, f.name))
                 for f in fields(cls)
             }
         )
