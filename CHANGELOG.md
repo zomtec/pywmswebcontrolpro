@@ -37,6 +37,10 @@ Changed:
 
 Fixed:
 
+- `Destination.refresh()` no longer stores before every status request. It stores
+  after a status that it took over, so a rotation limit learned from the status is
+  stored at once instead of with the next request or command. A request without values
+  writes nothing.
 - Ids of destinations, rooms and scenes are taken as numbers also when the hub sends
   them as text. `WebControlPro.dests`, `rooms` and `scenes` and the links of a room are
   keyed by `int` like the destinations and the store, so a known destination keeps its

@@ -162,10 +162,11 @@ class Destination:
         stats instead of being logged for every failure. With raise_on_error
         a WebControlProError of the request is raised instead of counted.
         cause tells the statistics a regular request from one after a command.
+        Rotation limits learned from the status are stored at once.
         """
-        await self.sync()
-
         result, values, duration = await self._request_status(retries, raise_on_error)
+        if result is RefreshResult.OK:
+            await self.sync()
         _LOGGER.debug(
             "Status of %s (%s), %s: %s %s",
             self,

@@ -118,8 +118,10 @@ is restored from the file and marked as `restored` until a measurement arrives.
 The library uses the values of the hub only: the percentage of a drive is 0 open and
 100 closed, the rotation of slats is in whole degrees, 0 is horizontal. Scales of a
 user interface, for example the position and tilt of Home Assistant, are converted by
-the application. Call `Action.sync()` after commands and
-measurements to store changes; `Destination.refresh` does it as well.
+the application. The commands of `Cover`, `Cover.apply_measurement` and the setters
+of the settings store their changes themselves. `Destination.refresh` stores after a
+status that it took over, for example a learned rotation limit. Code that changes the
+model of an action directly calls `Action.sync()` afterwards.
 
 ## Rotation limits of slat drives (firmware bug)
 
