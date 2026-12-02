@@ -244,6 +244,33 @@ load switch. Both raise `NotImplementedError` if the destination has no such swi
   a brightness above 0 assumes the light on, to 0 off.
 - Commands wait for the other commands of the destination, like the cover commands.
 
+## Slats without a slat drive, identify and scenes
+
+`Destination.slat_rotation()` returns a `SlatRotation` for a destination whose slats
+only turn: it has a rotation action but no slat drive. A destination with a slat drive
+turns its slats with `Destination.cover(SlatDrive).set_rotation()`, so that a running
+drive goes on, and `slat_rotation()` raises `NotImplementedError` for it, as for a
+destination without a rotation action.
+
+- `set_rotation(rotation)` sends the rotation in whole degrees, a half degree rounds up
+  like a measured rotation, and returns the seconds until the status should be
+  requested (`TravelSettings.settle_rotation`). A rotation that is no finite number
+  raises `ValueError`. A command that the hub rejects raises a `WebControlProError`.
+- `rotation` is the rotation of the last status or of the last accepted command,
+  whichever came last, None while neither is known.
+
+`Destination.identify()` sends the identify command of the destination. It raises
+`NotImplementedError` if the destination has none.
+
+`Scene.execute()` executes a scene and returns the seconds until the status of every
+destination should be requested (`SETTLE_AFTER_SCENE` in
+`pywmswebcontrolpro/scene.py`). The hub does not tell which destinations a scene moves
+or for how long, so it is the delay of a drive of unknown duration
+(`TravelSettings.settle_unknown_travel`).
+
+All of these wait for the other commands of the destination, except a scene, which the
+hub runs for several destinations.
+
 ## Development
 
 ```bash
