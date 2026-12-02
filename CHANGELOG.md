@@ -15,6 +15,15 @@ Added:
   `is_on` and `brightness`. A command keeps the state it set also when no status came
   through before, for example after a radio busy answer, waits for the other commands of
   the destination and returns the seconds until the status should be requested.
+- `Destination.slat_rotation()` returns the commands of slats that turn without a slat
+  drive: `set_rotation()` sends whole degrees, waits for the other commands of the
+  destination, keeps the sent rotation in `rotation` until a status tells another one
+  and returns the seconds until the status should be requested.
+- `Destination.identify()` sends the identify command and waits for the other commands
+  of the destination.
+- `Scene.execute()` executes a scene and returns the seconds until the status of every
+  destination should be requested (`SETTLE_AFTER_SCENE`, the delay of a drive of unknown
+  duration).
 - `Cover.can_stop` tells whether the destination has a stop command. Without one
   `Cover.stop()` raises `NotImplementedError`, so a user interface can leave the stop
   out.

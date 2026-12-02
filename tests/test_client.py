@@ -22,6 +22,8 @@ from pywmswebcontrolpro.exceptions import (
     WebControlProResponseError,
 )
 from pywmswebcontrolpro.refresh import ERROR_RADIO_BUSY, RefreshResult
+from pywmswebcontrolpro.scene import SETTLE_AFTER_SCENE
+from pywmswebcontrolpro.travel import TravelSettings
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import (
@@ -246,6 +248,22 @@ async def test_room_and_scene(
     assert control.diag()["rooms"][ROOM_ID]["scenes"] == {SCENE_ID: "Evening"}
 
 
+async def test_scene_returns_the_delay_of_an_unknown_drive(
+    make_control: ControlFactory, gateway: FakeGateway
+) -> None:
+    """The hub does not tell what a scene moves, every status waits that long."""
+    gateway.config = CONFIG_WITH_ROOM
+    control = make_control()
+    await control.refresh()
+
+    delay = await control.scenes[SCENE_ID].execute()
+
+    assert delay == SETTLE_AFTER_SCENE == TravelSettings().settle_unknown_travel
+    assert gateway.requests[-1]["command"] == "sceneActions"
+    assert gateway.requests[-1]["sceneId"] == SCENE_ID
+    assert gateway.requests[-1]["responseType"] == 0
+
+
 async def test_rejected_scene_raises(
     make_control: ControlFactory, gateway: FakeGateway
 ) -> None:
@@ -256,7 +274,7 @@ async def test_rejected_scene_raises(
     gateway.command_answer = {"errors": [1]}
 
     with pytest.raises(WebControlProCommandError):
-        await control.scenes[SCENE_ID]()
+        await control.scenes[SCENE_ID].execute()
 
 
 async def test_actions_of_different_destinations_are_not_equal(

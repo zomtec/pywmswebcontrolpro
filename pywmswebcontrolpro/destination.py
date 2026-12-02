@@ -27,6 +27,7 @@ from .refresh import (
     StaleChange,
 )
 from .room import Room
+from .slat_rotation import SlatRotation
 
 if TYPE_CHECKING:
     from .webcontrol import WebControlPro
@@ -66,6 +67,7 @@ class Destination:
         self._covers: dict[int, Cover] = {}
         self._light: Light | None = None
         self._load: Load | None = None
+        self._slat_rotation: SlatRotation | None = None
 
     def __str__(self) -> str:
         return self.name
@@ -348,6 +350,32 @@ class Destination:
                 self, self.action(WMS_WebControl_pro_API_actionDescription.LoadSwitch)
             )
         return self._load
+
+    def slat_rotation(self) -> SlatRotation:
+        """Return the commands of slats that turn without a slat drive.
+
+        Raises NotImplementedError if the destination has no rotation action
+        or has a slat drive: then Destination.cover with the slat drive turns
+        the slats, so that a running drive goes on.
+        """
+        if self._slat_rotation is None:
+            rotation = self.action(WMS_WebControl_pro_API_actionDescription.SlatRotate)
+            if self.hasAction(WMS_WebControl_pro_API_actionDescription.SlatDrive):
+                raise NotImplementedError(
+                    f"{self} ({self._id}) turns its slats with the slat drive cover"
+                )
+            self._slat_rotation = SlatRotation(self, rotation)
+        return self._slat_rotation
+
+    async def identify(self) -> None:
+        """Send the identify command of the hub to the device.
+
+        Waits for the other commands of the destination. Raises
+        NotImplementedError if the destination has no identify action.
+        """
+        action = self.action(WMS_WebControl_pro_API_actionDescription.Identify)
+        async with self._command_lock:
+            await action.prep()()
 
     def diag(self) -> dict[str, Any]:
         """Return the destination for the diagnostics."""
