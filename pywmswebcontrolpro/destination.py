@@ -16,6 +16,8 @@ from .const import (
 )
 from .cover import Cover
 from .exceptions import WebControlProError
+from .light import Light
+from .load import Load
 from .refresh import (
     ERROR_RADIO_BUSY,
     RefreshCause,
@@ -62,6 +64,8 @@ class Destination:
         # are sent one after the other.
         self._command_lock = asyncio.Lock()
         self._covers: dict[int, Cover] = {}
+        self._light: Light | None = None
+        self._load: Load | None = None
 
     def __str__(self) -> str:
         return self.name
@@ -316,6 +320,33 @@ class Destination:
                 )
             cover = self._covers[drive.id] = Cover(self, drive, rotation)
         return cover
+
+    def light(self) -> Light:
+        """Return the commands of the light of the destination.
+
+        A dimmer gets its dimming action as well. Raises NotImplementedError
+        if the destination has no light switch.
+        """
+        if self._light is None:
+            switch = self.action(WMS_WebControl_pro_API_actionDescription.LightSwitch)
+            dimming = None
+            if self.hasAction(WMS_WebControl_pro_API_actionDescription.LightDimming):
+                dimming = self.action(
+                    WMS_WebControl_pro_API_actionDescription.LightDimming
+                )
+            self._light = Light(self, switch, dimming)
+        return self._light
+
+    def load(self) -> Load:
+        """Return the commands of the load of the destination.
+
+        Raises NotImplementedError if the destination has no load switch.
+        """
+        if self._load is None:
+            self._load = Load(
+                self, self.action(WMS_WebControl_pro_API_actionDescription.LoadSwitch)
+            )
+        return self._load
 
     def diag(self) -> dict[str, Any]:
         """Return the destination for the diagnostics."""

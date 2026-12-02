@@ -207,6 +207,24 @@ rotation the longer of the two full turn times. Measurements are ignored until t
 whole movement has ended, and the settle poll follows 2 seconds after it, so it does
 not catch slats that still turn. A stop leaves percentage and rotation where they are.
 
+## Light and load commands
+
+`Destination.light()` returns a `Light` for a destination with a light switch, with the
+dimming action of a dimmer, and `Destination.load()` a `Load` for a destination with a
+load switch. Both raise `NotImplementedError` if the destination has no such switch.
+
+- `turn_on()`, `turn_off()` and, for a dimmer, `set_brightness(percentage)` send the
+  command and return the seconds until the status should be requested to check the
+  result (`SETTLE_AFTER_SWITCH` in `pywmswebcontrolpro/switching.py`). A command that
+  the hub rejects raises a `WebControlProError` and leaves the state unchanged.
+- `is_on` and `brightness` (0 to 100) are the values of the last status or of the last
+  accepted command, whichever came last, also when no status came through before, for
+  example after a radio busy answer. They are None while neither is known. The
+  brightness of a light without dimming is always None.
+- The hub takes whole numbers, so the brightness is rounded when it is sent. Dimming to
+  a brightness above 0 assumes the light on, to 0 off.
+- Commands wait for the other commands of the destination, like the cover commands.
+
 ## Development
 
 ```bash
