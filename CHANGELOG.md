@@ -2,6 +2,20 @@
 
 ## 0.11.0 (unreleased)
 
+Breaking changes:
+
+- `TravelSettings.combine_window_untimed` is gone. `TravelSettings.combine_window`
+  (now 0.5 seconds) applies to drives and rotations with and without a travel or turn
+  time.
+
+Added:
+
+- `Destination.light()` and `Destination.load()` return the commands of a light (with
+  dimming for a dimmer) and of a load: `turn_on()`, `turn_off()`, `set_brightness()`,
+  `is_on` and `brightness`. A command keeps the state it set also when no status came
+  through before, for example after a radio busy answer, waits for the other commands of
+  the destination and returns the seconds until the status should be requested.
+
 Changed:
 
 - One rule decides when a drive and a rotation are sent together: while the first
@@ -9,8 +23,7 @@ Changed:
   or turn time, up to 0.5 seconds after the hub accepted it. A drive repeats a rotation
   only while the rotation runs, not for 2 seconds after it was sent, and a rotation is
   sent with a drive only up to 0.5 seconds after its calculated end instead of 2
-  seconds. `TravelSettings.combine_window` is 0.5 seconds,
-  `TravelSettings.combine_window_untimed` is gone.
+  seconds.
 - An awning and its valance, two drives of one destination, are assumed to behave like
   a drive and its rotation (not tested on a hub): a command to one drive sends a
   running drive of the other to its target again in the same command, and the stop of

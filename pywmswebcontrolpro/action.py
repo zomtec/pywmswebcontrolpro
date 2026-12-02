@@ -149,6 +149,10 @@ class Action:
         self._params.update(value)
         self._learn_rotation_range(value.get("rotation"))
 
+    def _assume(self, values: dict[str, Any]) -> None:
+        """Take over the values of an accepted command until a status tells others."""
+        self._params.update(values)
+
     def _learn_rotation_range(self, rotation: Any) -> None:
         if (
             self._actionType is not WMS_WebControl_pro_API_actionType.Rotation
