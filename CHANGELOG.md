@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.9.1 (unreleased)
+## 0.9.2 (unreleased)
+
+Changed:
+
+- The debug log shows a request when it is sent to the hub, not when it starts to wait
+  for the request before it, and the answer with its time. Until now a command that
+  waited for a running status request looked as if both went to the hub at once.
+- A test checks that a command waits for a running status request: the library sends
+  one request at a time to a hub.
+
+## 0.9.1
 
 Added:
 

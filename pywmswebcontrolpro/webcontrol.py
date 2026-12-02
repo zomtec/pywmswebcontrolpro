@@ -110,16 +110,28 @@ class WebControlPro:
             "source": WMS_WebControl_pro_API_source,
         }
         data.update(kwargs)
-        _LOGGER.debug("Request to %s: %s", self._host, data)
+        # One request at a time per hub, a command waits for a running status
+        # request and the other way round.
+        async with self._common_lock:
+            _LOGGER.debug("Request to %s: %s", self._host, data)
+            started = time.monotonic()
+            answer = await self._post(command, data)
+            elapsed = time.monotonic() - started
+        if command == WMS_WebControl_pro_API_command_getConfiguration:
+            _LOGGER.debug("Answer to %s received", command)
+        else:
+            _LOGGER.debug("Answer to %s after %.2f s: %s", command, elapsed, answer)
+        if not isinstance(answer, dict):
+            raise WebControlProResponseError(f"Unexpected answer to {command}")
+        return answer
+
+    async def _post(self, command: str, data: dict[str, Any]) -> Any:
         try:
-            async with (
-                self._common_lock,
-                self._session.post(
-                    url=self._control, json=data, timeout=ClientTimeout(total=5)
-                ) as response,
-            ):
+            async with self._session.post(
+                url=self._control, json=data, timeout=ClientTimeout(total=5)
+            ) as response:
                 response.raise_for_status()
-                answer = await response.json()
+                return await response.json()
         except (ClientResponseError, ValueError) as err:
             _LOGGER.debug("Unexpected answer to %s: %r", command, err)
             raise WebControlProResponseError(
@@ -130,13 +142,6 @@ class WebControlPro:
             raise WebControlProConnectionError(
                 f"No answer to {command}: {err!r}"
             ) from err
-        if command == WMS_WebControl_pro_API_command_getConfiguration:
-            _LOGGER.debug("Answer to %s received", command)
-        else:
-            _LOGGER.debug("Answer to %s: %s", command, answer)
-        if not isinstance(answer, dict):
-            raise WebControlProResponseError(f"Unexpected answer to {command}")
-        return answer
 
     async def _command(self, command: str, **kwargs: Any) -> Any:
         answer = await self._commonCommand(command, **kwargs)
