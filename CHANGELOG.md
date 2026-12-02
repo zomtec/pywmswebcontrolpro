@@ -2,6 +2,14 @@
 
 ## 0.11.0 (unreleased)
 
+Added:
+
+- `Destination.light()` and `Destination.load()` return the commands of a light (with
+  dimming for a dimmer) and of a load: `turn_on()`, `turn_off()`, `set_brightness()`,
+  `is_on` and `brightness`. A command keeps the state it set also when no status came
+  through before, for example after a radio busy answer, waits for the other commands of
+  the destination and returns the seconds until the status should be requested.
+
 Changed:
 
 - One rule decides when a drive and a rotation are sent together: while the first
