@@ -275,3 +275,8 @@ async def test_actions_of_different_destinations_are_not_equal(
     assert first != second
     assert len({first, second}) == 2
     assert control.dest("Shutter") == control.dests[DEST_ID]
+
+
+async def test_actions_of_a_destination_cannot_be_changed(dest: Destination) -> None:
+    with pytest.raises(TypeError):
+        dest.actions[ACTION_ID] = dest.actions[SECOND_ACTION_ID]

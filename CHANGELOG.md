@@ -21,6 +21,8 @@ Added:
 
 Changed:
 
+- `Destination.actions` is a read-only mapping like the other collections of the
+  library, the actions cannot be replaced or removed through it.
 - One rule decides when a drive and a rotation are sent together: while the first
   command runs in the movement model and up to 0.5 seconds after, or, without a travel
   or turn time, up to 0.5 seconds after the hub accepted it. A drive repeats a rotation

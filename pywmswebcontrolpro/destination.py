@@ -103,9 +103,9 @@ class Destination:
         return changed
 
     @property
-    def actions(self) -> dict[int, Action]:
+    def actions(self) -> Mapping[int, Action]:
         """Return the actions of the destination by id."""
-        return self._actions
+        return MappingProxyType(self._actions)
 
     @property
     def animationType(self) -> WMS_WebControl_pro_API_animationType:
