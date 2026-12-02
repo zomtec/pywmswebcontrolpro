@@ -8,6 +8,7 @@ from typing import Any
 import aiohttp
 import pytest
 
+from pywmswebcontrolpro.const import WMS_WebControl_pro_API_actionDescription
 from pywmswebcontrolpro.destination import Destination
 from pywmswebcontrolpro.exceptions import WebControlProConnectionError
 from pywmswebcontrolpro.refresh import (
@@ -262,27 +263,68 @@ def test_stats_stale_changes(
     assert reported == changes
 
 
+class FakeTime:
+    """Clock of the client that only the fake sleep moves on."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    async def sleep(self, delay: float) -> None:
+        self.sleeps.append(delay)
+        self.now += delay
+
+
+@pytest.fixture
+def fake_time(monkeypatch: pytest.MonkeyPatch) -> FakeTime:
+    """Replace the clock and the sleep of the client."""
+    fake = FakeTime()
+    monkeypatch.setattr("pywmswebcontrolpro.webcontrol.time", fake)
+    monkeypatch.setattr("pywmswebcontrolpro.webcontrol.asyncio.sleep", fake.sleep)
+    return fake
+
+
 async def test_request_spacing_delays_the_next_status_request(
     make_control: Callable[..., WebControlPro],
     gateway: FakeGateway,
-    monkeypatch: pytest.MonkeyPatch,
+    fake_time: FakeTime,
 ) -> None:
     """Two status requests are at least request_spacing seconds apart."""
     control = make_control(request_spacing=0.25)
     await control.refresh()
-    sleeps: list[float] = []
-
-    async def fake_sleep(delay: float) -> None:
-        sleeps.append(delay)
-
-    monkeypatch.setattr("pywmswebcontrolpro.webcontrol.asyncio.sleep", fake_sleep)
     gateway.status_answers = [status_ok(), status_ok()]
 
     await control.dests[7].refresh(retries=0)
     await control.dests[7].refresh(retries=0)
 
-    assert len(sleeps) == 1
-    assert 0 < sleeps[0] <= 0.25
+    assert fake_time.sleeps == [0.25]
+
+
+async def test_status_request_waits_after_a_command(
+    make_control: Callable[..., WebControlPro],
+    gateway: FakeGateway,
+    fake_time: FakeTime,
+) -> None:
+    """A status request right after a command waits command_spacing seconds.
+
+    The hub sends an accepted command on the radio afterwards and answers a
+    status request in that time with radio busy.
+    """
+    control = make_control(command_spacing=2.0)
+    await control.refresh()
+    gateway.status_answers = [status_ok()]
+    await control.dests[7].action(
+        WMS_WebControl_pro_API_actionDescription.RollerShutterBlindDrive
+    )(percentage=50)
+    fake_time.now += 0.5
+
+    await control.dests[7].refresh(retries=0)
+
+    assert fake_time.sleeps == [1.5]
+    assert [r["command"] for r in gateway.requests[-2:]] == ["action", "getStatus"]
 
 
 @pytest.mark.parametrize(

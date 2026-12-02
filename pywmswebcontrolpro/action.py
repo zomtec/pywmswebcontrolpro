@@ -205,14 +205,17 @@ class Action:
         )
         await self.sync()
 
-    async def set_turn_time(self, seconds: float) -> None:
-        """Store the turn time of the slats from the minimum to the maximum rotation.
+    async def set_turn_time(self, direction: TravelDirection, seconds: float) -> None:
+        """Store the time of the slats over the whole rotation range in seconds.
 
-        0 turns the slats at once in the movement model.
+        OPEN is the turn to the minimum rotation, CLOSE the turn to the
+        maximum. 0 turns the slats at once in the movement model.
         """
         if not (math.isfinite(seconds) and seconds >= 0):
             raise ValueError(f"Turn time must be a number >= 0: {seconds}")
-        self._settings = replace(self._settings, turn_time=float(seconds))
+        self._settings = replace(
+            self._settings, **{f"turn_time_{direction.value}": float(seconds)}
+        )
         await self.sync()
 
     @property
@@ -265,7 +268,7 @@ class Action:
         rotation: int | None = None,
         *,
         rotation_range: tuple[float, float] | None = None,
-        turn_time: float = 0.0,
+        turn_times: tuple[float, float] = (0.0, 0.0),
     ) -> float:
         """Handle an accepted drive command to a percentage with the stored travel times.
 
@@ -279,7 +282,7 @@ class Action:
             self._settings.travel_time(TravelDirection.CLOSE),
             rotation,
             rotation_range=rotation_range,
-            turn_time=turn_time,
+            turn_times=turn_times,
         )
 
     def apply_measurement(

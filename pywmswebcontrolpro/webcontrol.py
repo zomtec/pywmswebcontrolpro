@@ -40,6 +40,14 @@ from .store import HubStore
 DEFAULT_STALE_WARNING_AFTER = timedelta(hours=24)
 DEFAULT_RETRY_DELAY = 1.0
 DEFAULT_REQUEST_SPACING = 0.5
+# The hub accepts a command at once and sends it on the radio afterwards. A
+# status request right after a command was answered with radio busy in live
+# tests (1.3 s, error 327685), so status requests wait this long after the
+# last command.
+DEFAULT_COMMAND_SPACING = 2.0
+_RADIO_COMMANDS = frozenset(
+    {WMS_WebControl_pro_API_command_action, WMS_WebControl_pro_API_command_sceneActions}
+)
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -73,6 +81,7 @@ class WebControlPro:
         stale_warning_after: timedelta = DEFAULT_STALE_WARNING_AFTER,
         retry_delay: float = DEFAULT_RETRY_DELAY,
         request_spacing: float = DEFAULT_REQUEST_SPACING,
+        command_spacing: float | None = None,
         stats_window: timedelta = timedelta(seconds=DEFAULT_STATS_WINDOW),
     ) -> None:
         """Create a client.
@@ -82,7 +91,9 @@ class WebControlPro:
         sets how long a destination may stay silent before a warning is
         logged, retry_delay the pause in seconds between retries after a
         radio busy answer and request_spacing the minimum pause in seconds
-        between two status requests. stats_window is the time that the recent
+        between two status requests, command_spacing the minimum pause in
+        seconds between a command and the next status request, by default
+        DEFAULT_COMMAND_SPACING. stats_window is the time that the recent
         success rate of the statistics looks back.
         """
         self.stale_warning_after = stale_warning_after
@@ -92,6 +103,10 @@ class WebControlPro:
         self._status_lock = asyncio.Lock()
         self.request_spacing = request_spacing
         self._status_last = time.monotonic() - self.request_spacing
+        self.command_spacing = (
+            DEFAULT_COMMAND_SPACING if command_spacing is None else command_spacing
+        )
+        self._command_last = time.monotonic() - self.command_spacing
         self._host = host
         self._control = f"http://{host}/commonCommand"
         self._session = session
@@ -115,7 +130,11 @@ class WebControlPro:
         async with self._common_lock:
             _LOGGER.debug("Request to %s: %s", self._host, data)
             started = time.monotonic()
-            answer = await self._post(command, data)
+            try:
+                answer = await self._post(command, data)
+            finally:
+                if command in _RADIO_COMMANDS:
+                    self._command_last = time.monotonic()
             elapsed = time.monotonic() - started
         if command == WMS_WebControl_pro_API_command_getConfiguration:
             _LOGGER.debug("Answer to %s received", command)
@@ -160,9 +179,10 @@ class WebControlPro:
     async def _getStatus(self, destinationId: int) -> tuple[Any, float]:
         """Return the status answer and the seconds the hub took for it."""
         async with self._status_lock:
-            elapsed_time = time.monotonic() - self._status_last
-            if elapsed_time < self.request_spacing:
-                await asyncio.sleep(self.request_spacing - elapsed_time)
+            # A command can arrive while the request waits, so check again.
+            while (wait := self._status_wait()) > 0:
+                _LOGGER.debug("Status request for %s waits %.2f s", destinationId, wait)
+                await asyncio.sleep(wait)
             # The wait for the lock and the spacing is not part of the answer time.
             started = time.monotonic()
             try:
@@ -173,6 +193,14 @@ class WebControlPro:
             finally:
                 self._status_last = time.monotonic()
             return answer, self._status_last - started
+
+    def _status_wait(self) -> float:
+        """Return the seconds until a status request may be sent."""
+        now = time.monotonic()
+        return max(
+            self.request_spacing - (now - self._status_last),
+            self.command_spacing - (now - self._command_last),
+        )
 
     async def _action(
         self,

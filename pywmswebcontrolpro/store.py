@@ -42,19 +42,27 @@ class ActionSettings:
 
     A drive action has the travel times of a full drive, 0 means unknown and
     the target of a drive is then taken over at once. A rotation action has
-    the turn time of the slats from the minimum to the maximum rotation, 0
-    turns them at once.
+    the turn times of the slats over the whole rotation range, 0 turns them at
+    once. Like the hub, a turn to the minimum rotation, the direction of
+    opening, and a turn to the maximum have a time each.
     """
 
     travel_time_open: float = 0.0
     travel_time_close: float = 0.0
-    turn_time: float = DEFAULT_TURN_TIME
+    turn_time_open: float = DEFAULT_TURN_TIME
+    turn_time_close: float = DEFAULT_TURN_TIME
 
     def travel_time(self, direction: TravelDirection) -> float:
         """Return the travel time of a full drive in seconds."""
         if direction is TravelDirection.OPEN:
             return self.travel_time_open
         return self.travel_time_close
+
+    def turn_time(self, direction: TravelDirection) -> float:
+        """Return the time of a turn over the whole rotation range in seconds."""
+        if direction is TravelDirection.OPEN:
+            return self.turn_time_open
+        return self.turn_time_close
 
     def changed(self) -> dict[str, float]:
         """Return the settings that differ from the defaults."""

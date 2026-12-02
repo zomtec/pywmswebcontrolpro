@@ -85,7 +85,7 @@ has a directory of its own, named by its id, with two files:
   action (for example `AwningDrive`, `ValanceDrive` or `RollerShutterBlindDrive`) these
   are the travel times for a full drive, open and close, in seconds
   (`Action.set_travel_time`, 0 means unknown), for a rotation action the `overwrites`
-  of the rotation limits and the turn time of the slats (`Action.set_turn_time`, see
+  of the rotation limits and the turn times of the slats (`Action.set_turn_time`, see
   below). Only values that differ from the defaults are stored.
 - `state.json`: the last known percentage and rotation of a drive action and the
   target of a running drive.
@@ -196,10 +196,12 @@ A drive of a slat drive has three phases in the model, as the hub runs them: the
 turn to the minimum rotation before the cover drives up and to the maximum before it
 drives down, then the cover drives, then the slats turn to the rotation sent with the
 drive; without one they stay at the rotation of the direction. A rotation alone turns
-the slats in the same way. The turn takes the turn time of the rotation action
-(`Action.settings.turn_time`, default 1.6 seconds from the minimum to the maximum
-rotation, `Action.set_turn_time` changes it, 0 turns at once) in proportion to the
-angle, from an unknown rotation the full turn time. Measurements are ignored until the
+the slats in the same way. Like in the device settings of the hub, the rotation action
+has a turn time for each direction over the whole rotation range: `OPEN` for a turn to
+the minimum rotation, `CLOSE` for a turn to the maximum (`Action.settings.turn_time`,
+1.6 seconds each by default, `Action.set_turn_time` changes one, 0 turns at once). A
+turn takes the time of its direction in proportion to the angle, from an unknown
+rotation the longer of the two full turn times. Measurements are ignored until the
 whole movement has ended, and the settle poll follows 2 seconds after it, so it does
 not catch slats that still turn. A stop leaves percentage and rotation where they are.
 

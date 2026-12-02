@@ -403,7 +403,9 @@ def test_t27_windows_are_settings() -> None:
 def test_t28_slats_turn_before_and_after_the_drive() -> None:
     model = known(0, -75)
 
-    delay = model.start_move(0.0, 40, 40, 40, 0, rotation_range=SLATS, turn_time=1.5)
+    delay = model.start_move(
+        0.0, 40, 40, 40, 0, rotation_range=SLATS, turn_times=(1.5, 1.5)
+    )
 
     assert delay == pytest.approx(1.5 + 16 + 0.75 + 2)
     assert model.is_closing
@@ -421,7 +423,7 @@ def test_t28_slats_turn_before_and_after_the_drive() -> None:
 
 def test_t29_stop_while_the_slats_turn_keeps_their_rotation() -> None:
     model = known(0, -75)
-    model.start_move(0.0, 40, 40, 40, 0, rotation_range=SLATS, turn_time=1.5)
+    model.start_move(0.0, 40, 40, 40, 0, rotation_range=SLATS, turn_times=(1.5, 1.5))
 
     model.stop(0.75)
     model.advance(100.0)
@@ -432,7 +434,7 @@ def test_t29_stop_while_the_slats_turn_keeps_their_rotation() -> None:
 def test_t30_rotation_alone_turns_over_time() -> None:
     model = known(40, -75)
 
-    delay = model.set_rotation(0.0, 75, rotation_range=SLATS, turn_time=1.5)
+    delay = model.set_rotation(0.0, 75, rotation_range=SLATS, turn_times=(1.5, 1.5))
 
     assert delay == pytest.approx(1.5 + 2)
     assert model.is_travelling
@@ -471,7 +473,9 @@ def test_t31_turn_duration_follows_the_angle(
 def test_t32_turn_from_an_unknown_rotation_takes_the_full_turn_time() -> None:
     model = known(0, None)
 
-    delay = model.start_move(0.0, 40, 40, 40, rotation_range=SLATS, turn_time=1.5)
+    delay = model.start_move(
+        0.0, 40, 40, 40, rotation_range=SLATS, turn_times=(1.5, 1.5)
+    )
 
     assert delay == pytest.approx(1.5 + 16 + 2)
     assert model.rotation == 75
@@ -481,8 +485,31 @@ def test_t32_turn_from_an_unknown_rotation_takes_the_full_turn_time() -> None:
 def test_t33_same_target_with_rotation_turns_and_counts_as_drive() -> None:
     model = known(40, 75)
 
-    delay = model.start_move(0.0, 40, 40, 40, 0, rotation_range=SLATS, turn_time=1.5)
+    delay = model.start_move(
+        0.0, 40, 40, 40, 0, rotation_range=SLATS, turn_times=(1.5, 1.5)
+    )
 
     assert delay == pytest.approx(0.75 + 2)
     assert model.drive_running(0.75 + 1.9) is True
     assert model.drive_running(0.75 + 2.1) is False
+
+
+def test_t34_each_direction_of_the_turn_has_its_own_time() -> None:
+    model = known(0, -75)
+
+    delay = model.start_move(
+        0.0, 40, 40, 40, 0, rotation_range=SLATS, turn_times=(1.0, 2.0)
+    )
+
+    # Turn to the maximum with the closing time, back to 0 with the opening time.
+    assert delay == pytest.approx(2.0 + 16 + 0.5 + 2)
+
+
+def test_t35_turn_from_an_unknown_rotation_takes_the_longer_time() -> None:
+    model = known(0, None)
+
+    delay = model.start_move(
+        0.0, 40, 40, 40, rotation_range=SLATS, turn_times=(1.0, 2.0)
+    )
+
+    assert delay == pytest.approx(2.0 + 16 + 2)
