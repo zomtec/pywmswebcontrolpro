@@ -337,8 +337,8 @@ def test_t22_restore_during_a_drive_of_slats(
     ("travel_time", "later", "running"),
     [
         (40, 10.0, True),
-        (40, 16.0 + 1.9, True),
-        (40, 16.0 + 2.1, False),
+        (40, 16.0 + 0.4, True),
+        (40, 16.0 + 0.6, False),
         (0, 0.4, True),
         (0, 0.6, False),
     ],
@@ -369,7 +369,7 @@ def test_t24_stop_and_rotation_end_the_running_drive(command: str) -> None:
     assert model.recent_rotation(1.0) is None
 
 
-@pytest.mark.parametrize(("later", "expected"), [(1.9, 45), (2.1, None)])
+@pytest.mark.parametrize(("later", "expected"), [(0.4, 45), (0.6, None)])
 def test_t25_rotation_is_recent_within_the_window(
     later: float, expected: int | None
 ) -> None:
@@ -389,15 +389,13 @@ def test_t26_pending_rotation_belongs_to_the_running_drive() -> None:
 
 
 def test_t27_windows_are_settings() -> None:
-    model = CoverModel(
-        travel.TravelSettings(combine_window=5.0, combine_window_untimed=1.0)
-    )
+    model = CoverModel(travel.TravelSettings(combine_window=1.0))
     model.apply_measurement(0.0, 100, 75)
     model.start_move(0.0, 40, 0, 0)
     model.remember_rotation(0.0, 45)
 
     assert model.drive_running(0.9) is True
-    assert model.recent_rotation(4.9) == 45
+    assert model.recent_rotation(0.9) == 45
 
 
 def test_t28_slats_turn_as_the_drive_starts_and_after_it() -> None:
@@ -494,8 +492,8 @@ def test_t33_same_target_with_rotation_turns_and_counts_as_drive() -> None:
     )
 
     assert delay == pytest.approx(0.75 + 2)
-    assert model.drive_running(0.75 + 1.9) is True
-    assert model.drive_running(0.75 + 2.1) is False
+    assert model.drive_running(0.75 + 0.4) is True
+    assert model.drive_running(0.75 + 0.6) is False
 
 
 def test_t34_each_direction_of_the_turn_has_its_own_time() -> None:
@@ -518,3 +516,14 @@ def test_t35_turn_from_an_unknown_rotation_takes_the_longer_time() -> None:
     )
 
     assert delay == pytest.approx(2.0 + 2)
+
+
+@pytest.mark.parametrize(("later", "expected"), [(1.9, 75), (2.1, None)])
+def test_t36_rotation_runs_while_the_slats_turn(
+    later: float, expected: int | None
+) -> None:
+    model = known(40, -75)
+    model.set_rotation(0.0, 75, rotation_range=SLATS, turn_times=(1.5, 1.5))
+    model.remember_rotation(0.0, 75)
+
+    assert model.recent_rotation(later) == expected

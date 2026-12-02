@@ -194,8 +194,8 @@ async def test_rotation_after_the_drive_is_sent_alone(
 @pytest.mark.parametrize(
     ("travel_time", "later", "expected"),
     [
-        (TRAVEL_TIME, 24 + 1.9, [drive(40), rotate(0)]),
-        (TRAVEL_TIME, 24 + 2.1, [rotate(0)]),
+        (TRAVEL_TIME, 24 + 0.4, [drive(40), rotate(0)]),
+        (TRAVEL_TIME, 24 + 0.6, [rotate(0)]),
         (0, 0.4, [drive(40), rotate(0)]),
         (0, 0.6, [rotate(0)]),
     ],
@@ -220,22 +220,30 @@ async def test_rotation_soon_after_the_drive_is_sent_with_the_drive(
 
 
 @pytest.mark.parametrize(
-    ("later", "expected"),
-    [(1.9, [drive(40), rotate(45)]), (2.1, [drive(40)])],
+    ("turn_time", "later", "expected"),
+    [
+        (0, 0.4, [drive(40), rotate(-75)]),
+        (0, 0.6, [drive(40)]),
+        (1.6, 1.6 + 0.4, [drive(40), rotate(-75)]),
+        (1.6, 1.6 + 0.6, [drive(40)]),
+    ],
 )
-async def test_drive_soon_after_a_rotation_repeats_the_rotation(
+async def test_drive_while_a_rotation_runs_repeats_the_rotation(
     cover: Cover,
     gateway: FakeGateway,
     clock: Clock,
+    turn_time: float,
     later: float,
     expected: list[dict[str, Any]],
 ) -> None:
-    await cover.set_rotation(45)
+    for direction in TravelDirection:
+        await cover.rotation.set_turn_time(direction, turn_time)
+    await cover.set_rotation(-75)
     clock.at(later)
 
     await cover.move(40)
 
-    assert commands(gateway) == [[rotate(45)], expected]
+    assert commands(gateway) == [[rotate(-75)], expected]
 
 
 @pytest.mark.parametrize(
@@ -262,7 +270,7 @@ async def test_open_and_close_soon_after_a_rotation_keep_the_rotation(
 ) -> None:
     await cover.apply_measurement(50, 0)
     await cover.set_rotation(45)
-    clock.at(1)
+    clock.at(0.4)
 
     await getattr(cover, command)()
 

@@ -172,15 +172,16 @@ with commands that keep the two together:
   `advance()` and `apply_measurement(percentage, rotation)` use the same clock as the
   commands, `apply_measurement` stores a change at once. The hub takes whole numbers, so the percentage and the rotation are
   rounded when they are sent.
-- A rotation while a drive runs is sent together with the drive to its target, so the
-  blind keeps driving and turns its slats at the end. A drive counts as running during
-  the calculated drive, up to 2 seconds after its calculated end (travel times that are
-  a bit too short) and, without a calculated drive, up to 0.5 seconds after the hub
+- A command counts as running while the model drives the cover or turns the slats and
+  up to 0.5 seconds after (travel or turn times that are a bit too short). Without a
+  travel or turn time (0 seconds) it counts as running up to 0.5 seconds after the hub
   accepted it. Automations and scenes, for example the scenes of Home Assistant, send
   the drive and the rotation right after each other.
-- A drive within 2 seconds after a rotation sends that rotation again, with the value
-  that was sent. This also applies to `open()` and `close()`, which otherwise turn the
-  slats to the minimum and the maximum rotation like the hub does.
+- A rotation while a drive runs is sent together with the drive to its target, so the
+  blind keeps driving and turns its slats at the end.
+- A drive while a rotation runs sends that rotation again, with the value that was
+  sent. This also applies to `open()` and `close()`, which otherwise turn the slats to
+  the minimum and the maximum rotation like the hub does.
 - A new drive while a drive with a rotation runs takes that rotation along.
 - `move(percentage, rotation)` sends both in one command.
 - `stop()` stops drive and rotation, the hub has one stop command for both. Nothing that
@@ -188,9 +189,8 @@ with commands that keep the two together:
 - Commands of one destination wait for each other, so the second of two commands that
   arrive together sees the result of the first.
 
-The windows are `TravelSettings.combine_window` and
-`TravelSettings.combine_window_untimed`. A drive that the library did not send, for
-example from a wall switch, is not known and not taken along.
+The 0.5 seconds are `TravelSettings.combine_window`. A drive that the library did not
+send, for example from a wall switch, is not known and not taken along.
 
 One motor drives a slat drive and turns its slats. As a drive starts, the slats turn to
 the minimum rotation when the cover drives up and to the maximum when it drives down,
