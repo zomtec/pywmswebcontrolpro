@@ -107,10 +107,11 @@ def closed_rotations(minimum: float, maximum: float) -> list[int]:
 
 @dataclass(frozen=True)
 class _Motion:
-    """A movement of the cover in three phases, each may take no time.
+    """A movement of the cover in two phases, each may take no time.
 
-    First the slats turn to the rotation of the drive, then the cover drives,
-    then the slats turn to the rotation for the end.
+    One motor drives the cover and turns the slats: when the drive starts,
+    the slats turn to the rotation of its direction while the cover drives.
+    After the target, the slats turn to the rotation for the end.
     """
 
     started_at: float
@@ -124,8 +125,12 @@ class _Motion:
     last_turn: float
 
     @property
+    def drive_phase(self) -> float:
+        return max(self.first_turn, self.drive)
+
+    @property
     def duration(self) -> float:
-        return self.first_turn + self.drive + self.last_turn
+        return self.drive_phase + self.last_turn
 
 
 def _between(start: int | None, end: int, share: float) -> int:
@@ -275,25 +280,29 @@ class CoverModel:
         if motion is None:
             return False
         elapsed = max(0.0, now - motion.started_at)
-        if elapsed < motion.first_turn and motion.drive_rotation is not None:
-            self.percentage = motion.start
-            self.rotation = _between(
-                motion.turn_from, motion.drive_rotation, elapsed / motion.first_turn
-            )
+        if elapsed < motion.drive_phase:
+            if motion.drive > 0:
+                self.percentage = motion.start + (motion.target - motion.start) * min(
+                    1.0, elapsed / motion.drive
+                )
+            if motion.drive_rotation is not None:
+                self.rotation = (
+                    _between(
+                        motion.turn_from,
+                        motion.drive_rotation,
+                        min(1.0, elapsed / motion.first_turn),
+                    )
+                    if motion.first_turn > 0
+                    else motion.drive_rotation
+                )
             return False
         # A turn without a drive starts where the slats were.
         turn_start = (
             motion.turn_from if motion.drive_rotation is None else motion.drive_rotation
         )
-        elapsed -= motion.first_turn
+        elapsed -= motion.drive_phase
         if motion.drive_rotation is not None:
             self.rotation = motion.drive_rotation
-        if elapsed < motion.drive:
-            self.percentage = motion.start + (motion.target - motion.start) * (
-                elapsed / motion.drive
-            )
-            return False
-        elapsed -= motion.drive
         self.percentage = motion.target
         if elapsed < motion.last_turn and motion.end_rotation is not None:
             self.rotation = _between(
@@ -321,10 +330,11 @@ class CoverModel:
         """Handle an accepted drive command to a percentage.
 
         rotation is the rotation sent for the end of the drive. With the
-        rotation range of slats, the slats first turn to the limit of the
-        direction, the minimum up and the maximum down, then the cover drives,
-        then the slats turn to the rotation for the end; without one they stay
-        at the limit. turn_times are the times of the slats over the whole
+        rotation range of slats, the slats turn to the limit of the direction,
+        the minimum up and the maximum down, as the drive starts, since the
+        same motor turns them; the travel times include this turn. After the
+        target the slats turn to the rotation for the end; without one they
+        stay at the limit. turn_times are the times of the slats over the whole
         rotation range, to the minimum and to the maximum rotation.
 
         Returns the delay in seconds until the settle poll.

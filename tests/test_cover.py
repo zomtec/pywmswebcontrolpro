@@ -480,14 +480,14 @@ async def test_drive_waits_for_the_turn_of_the_slats(
 
     delay = await cover.move(40, rotation=0)
 
-    # Turn up 1.6 s, drive 24 s, turn to 0 0.8 s, then the settle time.
-    assert delay == pytest.approx(1.6 + 24 + 0.8 + 2)
+    # Drive 24 s while the slats turn up, then turn to 0 0.8 s, then the settle time.
+    assert delay == pytest.approx(24 + 0.8 + 2)
     clock.at(0.8)
     cover.advance()
-    assert (cover.model.percentage_int, cover.model.rotation) == (100, 0)
-    clock.at(26)
+    assert (cover.model.percentage_int, cover.model.rotation) == (98, 0)
+    clock.at(24.4)
     assert (await cover.apply_measurement(40, -30)).applied is False
-    clock.at(26.5)
+    clock.at(24.9)
     assert cover.advance() is True
     assert (cover.model.percentage_int, cover.model.rotation) == (40, 0)
 
