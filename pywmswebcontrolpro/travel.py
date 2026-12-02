@@ -32,13 +32,12 @@ class TravelSettings:
     settle_unknown_travel: float = 120.0
     percentage_tolerance: int = 3
     # The hub runs only the last command of a destination and aborts a running
-    # one. Within these windows a drive counts as running, so a rotation is
-    # sent together with it, and a drive repeats the last rotation.
-    combine_window: float = 2.0
-    # A drive without a calculated travel, for example without travel times,
-    # counts as running only this long. Automations and scenes send their
-    # commands right after each other.
-    combine_window_untimed: float = 0.5
+    # one. A command counts as running while the model moves the cover or the
+    # slats and this long after, or this long after the hub accepted it when
+    # the model has no travel or turn time. Meanwhile a rotation is sent
+    # together with the drive and a drive repeats the rotation. Automations
+    # and scenes send their commands right after each other.
+    combine_window: float = 0.5
     # A second stop this soon after a stop, with no command between, is not
     # sent again: the hub already stops, it would only add radio traffic.
     stop_repeat_window: float = 1.0
@@ -182,6 +181,7 @@ class CoverModel:
         self._drive_target: float | None = None
         self._drive_accepted_at: float | None = None
         self._drive_end: float | None = None
+        # The rotation the user sent and the end of its turn in the model.
         self._last_rotation: tuple[int, float] | None = None
 
     def __repr__(self) -> str:
@@ -237,35 +237,38 @@ class CoverModel:
     def drive_running(self, now: float) -> bool:
         """Return True while a new rotation has to be sent with the last drive.
 
-        That is during a calculated drive, up to combine_window after its
-        calculated end and up to combine_window_untimed after the drive was
-        accepted.
+        That is while the calculated drive runs and up to combine_window after
+        its calculated end, or after it was accepted.
         """
         self.advance(now)
         if self._drive_target is None:
             return False
         if self.is_travelling:
             return True
-        if (
-            self._drive_end is not None
-            and now - self._drive_end <= self.settings.combine_window
-        ):
-            return True
-        return (
-            self._drive_accepted_at is not None
-            and now - self._drive_accepted_at <= self.settings.combine_window_untimed
+        end = (
+            self._drive_end if self._drive_end is not None else self._drive_accepted_at
         )
+        return end is not None and now - end <= self.settings.combine_window
 
     def remember_rotation(self, now: float, rotation: int) -> None:
-        """Keep a rotation that the user sent, a drive soon after repeats it."""
-        self._last_rotation = (rotation, now)
+        """Keep a rotation that the user sent, a drive while it runs repeats it.
+
+        Call it right after the command that sent the rotation.
+        """
+        motion = self._motion
+        end = now if motion is None else motion.started_at + motion.duration
+        self._last_rotation = (rotation, max(now, end))
 
     def recent_rotation(self, now: float) -> int | None:
-        """Return the rotation sent within combine_window, if any."""
+        """Return the rotation of the running command, if it brought one.
+
+        A command runs while the model turns the slats or drives the cover
+        and up to combine_window after, or after it was accepted.
+        """
         if self._last_rotation is None:
             return None
-        rotation, at = self._last_rotation
-        if now - at > self.settings.combine_window:
+        rotation, end = self._last_rotation
+        if now - end > self.settings.combine_window:
             return None
         return rotation
 

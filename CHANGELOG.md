@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.10.1 (unreleased)
+## 0.11.0 (unreleased)
+
+Changed:
+
+- One rule decides when a drive and a rotation are sent together: while the first
+  command runs in the movement model and up to 0.5 seconds after, or, without a travel
+  or turn time, up to 0.5 seconds after the hub accepted it. A drive repeats a rotation
+  only while the rotation runs, not for 2 seconds after it was sent, and a rotation is
+  sent with a drive only up to 0.5 seconds after its calculated end instead of 2
+  seconds. `TravelSettings.combine_window` is 0.5 seconds,
+  `TravelSettings.combine_window_untimed` is gone.
+
+## 0.10.1
 
 Fixed:
 

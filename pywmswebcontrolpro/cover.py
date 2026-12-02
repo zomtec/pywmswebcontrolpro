@@ -2,7 +2,7 @@
 
 The hub runs only the last command of a destination and aborts a running one.
 A rotation during a drive is therefore sent together with the drive to its
-target, and a drive soon after a rotation repeats the rotation. Commands of
+target, and a drive while a rotation runs repeats the rotation. Commands of
 one destination are sent one after the other, so each one sees the result of
 the one before.
 """
@@ -98,7 +98,7 @@ class Cover:
         """Drive to a percentage (0 open, 100 closed) and, if given, turn the slats.
 
         Without a rotation, a slat drive sends the first of these: the
-        rotation sent within combine_window, the minimum rotation when it
+        rotation of the running command, the minimum rotation when it
         opens fully and the maximum when it closes fully like the hub does,
         the rotation of the running drive. A rotation for a drive without
         slats raises NotImplementedError.
@@ -177,7 +177,10 @@ class Cover:
 
     def _rotation_for_move(self, percentage: float) -> int | None:
         """Return the rotation to send with a drive that brings none."""
-        if (recent := self.model.recent_rotation(monotonic())) is not None:
+        now = monotonic()
+        # A movement that has ended has no pending rotation any more.
+        self.model.advance(now)
+        if (recent := self.model.recent_rotation(now)) is not None:
             return recent
         minimum, maximum = self._require_rotation().rotation_range
         if percentage == 0:
