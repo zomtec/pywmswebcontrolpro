@@ -112,8 +112,8 @@ Without a persist path nothing is stored.
 `stop`, `set_rotation` and `apply_measurement` calculate the displayed percentage and
 rotation, which are replaced by measured values when the cover stands still. The model
 belongs to the drive action, so an awning and its valance, which share a destination,
-each have their own model (see "Awning and valance" below). After a restart the state is restored from the file
-and marked as `restored` until a measurement arrives.
+each have their own model (see "Awning and valance" below). After a restart the state
+is restored from the file and marked as `restored` until a measurement arrives.
 
 The library uses the values of the hub only: the percentage of a drive is 0 open and
 100 closed, the rotation of slats is in whole degrees, 0 is horizontal. Scales of a
