@@ -5,6 +5,11 @@ A rotation during a drive is therefore sent together with the drive to its
 target, and a drive while a rotation runs repeats the rotation. Commands of
 one destination are sent one after the other, so each one sees the result of
 the one before.
+
+An awning and its valance are two drives of one destination. Their behaviour
+is assumed, not seen on a hub: a command to one drive aborts a running drive
+of the other, so the running drive is sent again with it, and the stop of the
+destination stops both.
 """
 
 import asyncio
@@ -135,7 +140,10 @@ class Cover:
         return await self._turn(self._require_rotation().closed_rotations[0])
 
     async def stop(self) -> float:
-        """Stop the drive and the rotation, the hub has one stop for both."""
+        """Stop the drive, the rotation and the other drive of the destination.
+
+        The hub has one stop for all of them, the models of all covers freeze.
+        """
         action = self._dest.action(
             WMS_WebControl_pro_API_actionDescription.ManualCommand,
             WMS_WebControl_pro_API_actionType.Stop,
@@ -152,11 +160,12 @@ class Cover:
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
             now = monotonic()
-            self._stopped_at = now
-            delay = self.model.stop(now)
-            _LOGGER.debug("%s: stopped, poll in %.1f s, %r", self, delay, self.model)
-            await self._drive.sync()
-            return delay
+            for cover in self._dest._covers.values():
+                cover._stopped_at = now
+                cover.model.stop(now)
+                _LOGGER.debug("%s: stopped, %r", cover, cover.model)
+            await self._dest.sync()
+            return self.model.settings.settle_after_stop
 
     def _require_rotation(self) -> Action:
         if self._rotation is None:
@@ -224,10 +233,22 @@ class Cover:
             return delay
 
     async def _send(self, percentage: float | None, rotation: int | None) -> None:
-        self._stopped_at = None
         actions = ActionList(self._dest._control)
         if percentage is not None:
             actions += self._drive.prep(percentage=round(percentage))
         if rotation is not None:
             actions += self._require_rotation().prep(rotation=rotation)
+        now = monotonic()
+        for cover in self._dest._covers.values():
+            cover._stopped_at = None
+            if cover is not self and (target := cover._running_drive(now)) is not None:
+                _LOGGER.debug("%s: running drive to %s sent again", cover, target)
+                actions += cover.drive.prep(percentage=round(target))
         await actions()
+
+    def _running_drive(self, now: float) -> float | None:
+        """Return the target of a drive that a command to another drive aborts."""
+        target = self.model.drive_target
+        if target is None or not self.model.drive_running(now):
+            return None
+        return target
