@@ -1,9 +1,16 @@
 # Changelog
 
-## 0.9.3 (unreleased)
+## 0.10.0 (unreleased)
 
 Changed:
 
+- The slats have a turn time for each direction, like in the device settings of the
+  hub: `Action.set_turn_time(direction, seconds)` with `TravelDirection.OPEN` for a
+  turn to the minimum rotation and `TravelDirection.CLOSE` for a turn to the maximum.
+  Both are 1.6 seconds by default. `ActionSettings.turn_time(direction)` returns one,
+  `CoverModel.start_move` and `CoverModel.set_rotation` take `turn_times` (open,
+  close). A turn from an unknown rotation takes the longer full turn time. A turn time
+  stored by 0.9 applies to both directions.
 - A status request waits until 2 seconds after the last command to the hub
   (`command_spacing`, `DEFAULT_COMMAND_SPACING`). The hub accepts a command at once and
   sends it on the radio afterwards; a status request right after it was answered with

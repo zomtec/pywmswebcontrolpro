@@ -154,6 +154,16 @@ def turn_duration(
     return turn_time * min(1.0, abs(end - start) / span)
 
 
+def _turn_time(start: int | None, end: int, turn_times: tuple[float, float]) -> float:
+    """Return the turn time of the direction, the longer one from an unknown start.
+
+    turn_times are the times to the minimum and to the maximum rotation.
+    """
+    if start is None:
+        return max(turn_times)
+    return turn_times[0] if end < start else turn_times[1]
+
+
 class CoverModel:
     """Displayed state of one cover in the units of the hub."""
 
@@ -306,7 +316,7 @@ class CoverModel:
         rotation: int | None = None,
         *,
         rotation_range: tuple[float, float] | None = None,
-        turn_time: float = 0.0,
+        turn_times: tuple[float, float] = (0.0, 0.0),
     ) -> float:
         """Handle an accepted drive command to a percentage.
 
@@ -314,8 +324,8 @@ class CoverModel:
         rotation range of slats, the slats first turn to the limit of the
         direction, the minimum up and the maximum down, then the cover drives,
         then the slats turn to the rotation for the end; without one they stay
-        at the limit. turn_time is the time of the slats from the minimum to
-        the maximum rotation.
+        at the limit. turn_times are the times of the slats over the whole
+        rotation range, to the minimum and to the maximum rotation.
 
         Returns the delay in seconds until the settle poll.
         """
@@ -339,7 +349,7 @@ class CoverModel:
             self.percentage = target
             if rotation is None:
                 return self.settings.settle_rotation
-            return self._turn(now, rotation, rotation_range, turn_time)
+            return self._turn(now, rotation, rotation_range, turn_times)
 
         opening = target < start
         drive_rotation: int | None = None
@@ -348,11 +358,17 @@ class CoverModel:
             limit = rotation_range[0] if opening else rotation_range[1]
             drive_rotation = math.floor(limit + 0.5)
             first_turn = turn_duration(
-                self.rotation, drive_rotation, rotation_range, turn_time
+                self.rotation,
+                drive_rotation,
+                rotation_range,
+                _turn_time(self.rotation, drive_rotation, turn_times),
             )
             if rotation is not None:
                 last_turn = turn_duration(
-                    drive_rotation, rotation, rotation_range, turn_time
+                    drive_rotation,
+                    rotation,
+                    rotation_range,
+                    _turn_time(drive_rotation, rotation, turn_times),
                 )
         full_time = time_open if opening else time_close
         if full_time <= 0:
@@ -385,29 +401,34 @@ class CoverModel:
         rotation: int,
         *,
         rotation_range: tuple[float, float] | None = None,
-        turn_time: float = 0.0,
+        turn_times: tuple[float, float] = (0.0, 0.0),
     ) -> float:
         """Handle an accepted rotation-only command, it ends a running drive.
 
-        With the rotation range and the turn time the slats turn over time.
+        With the rotation range and the turn times the slats turn over time.
         """
         self.advance(now)
         self._motion = None
         self._forget_commands()
         self.source = PositionSource.CALCULATED
-        return self._turn(now, rotation, rotation_range, turn_time)
+        return self._turn(now, rotation, rotation_range, turn_times)
 
     def _turn(
         self,
         now: float,
         rotation: int,
         rotation_range: tuple[float, float] | None,
-        turn_time: float,
+        turn_times: tuple[float, float],
     ) -> float:
         duration = (
             0.0
             if rotation_range is None or self.percentage is None
-            else turn_duration(self.rotation, rotation, rotation_range, turn_time)
+            else turn_duration(
+                self.rotation,
+                rotation,
+                rotation_range,
+                _turn_time(self.rotation, rotation, turn_times),
+            )
         )
         if duration <= 0 or self.percentage is None:
             self.rotation = rotation

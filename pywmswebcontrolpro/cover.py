@@ -19,6 +19,7 @@ from .const import (
     WMS_WebControl_pro_API_actionType,
     WMS_WebControl_pro_API_responseType,
 )
+from .store import TravelDirection
 from .travel import CoverModel, Measurement
 
 if TYPE_CHECKING:
@@ -168,7 +169,10 @@ class Cover:
             return {}
         return {
             "rotation_range": self._rotation.rotation_range,
-            "turn_time": self._rotation.settings.turn_time,
+            "turn_times": (
+                self._rotation.settings.turn_time(TravelDirection.OPEN),
+                self._rotation.settings.turn_time(TravelDirection.CLOSE),
+            ),
         }
 
     def _rotation_for_move(self, percentage: float) -> int | None:

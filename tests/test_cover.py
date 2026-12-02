@@ -131,7 +131,8 @@ async def cover(control: WebControlPro, clock: Clock) -> Cover:
     for direction in TravelDirection:
         await cover.drive.set_travel_time(direction, TRAVEL_TIME)
     # The tests of the turn time set it themselves.
-    await cover.rotation.set_turn_time(0)
+    for direction in TravelDirection:
+        await cover.rotation.set_turn_time(direction, 0)
     await cover.apply_measurement(100, 75)
     return cover
 
@@ -474,7 +475,8 @@ async def test_measurement_is_stored_at_once(
 async def test_drive_waits_for_the_turn_of_the_slats(
     cover: Cover, clock: Clock
 ) -> None:
-    await cover.rotation.set_turn_time(1.6)
+    for direction in TravelDirection:
+        await cover.rotation.set_turn_time(direction, 1.6)
 
     delay = await cover.move(40, rotation=0)
 
@@ -493,7 +495,8 @@ async def test_drive_waits_for_the_turn_of_the_slats(
 async def test_rotation_alone_waits_for_the_turn(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:
-    await cover.rotation.set_turn_time(1.6)
+    for direction in TravelDirection:
+        await cover.rotation.set_turn_time(direction, 1.6)
 
     delay = await cover.set_rotation(0)
 
