@@ -10,7 +10,7 @@ the one before.
 import asyncio
 import math
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .action import Action, ActionList
 from .const import (
@@ -133,6 +133,15 @@ class Cover:
             raise NotImplementedError(f"{self._drive} of {self._dest} cannot rotate")
         return self._rotation
 
+    def _slats(self) -> dict[str, Any]:
+        """Return the rotation range and the turn time of the slats for the model."""
+        if self._rotation is None:
+            return {}
+        return {
+            "rotation_range": self._rotation.rotation_range,
+            "turn_time": self._rotation.settings.turn_time,
+        }
+
     def _rotation_for_move(self, percentage: float) -> int | None:
         """Return the rotation to send with a drive that brings none."""
         if (recent := self.model.recent_rotation(monotonic())) is not None:
@@ -149,14 +158,7 @@ class Cover:
     ) -> float:
         await self._send(percentage, rotation)
         now = monotonic()
-        delay = self._drive.start_move(
-            now,
-            percentage,
-            rotation,
-            rotation_range=(
-                None if self._rotation is None else self._rotation.rotation_range
-            ),
-        )
+        delay = self._drive.start_move(now, percentage, rotation, **self._slats())
         if remember and rotation is not None:
             self.model.remember_rotation(now, rotation)
         await self._drive.sync()
@@ -169,7 +171,7 @@ class Cover:
                 return await self._move(target, rotation, True)
             await self._send(None, rotation)
             now = monotonic()
-            delay = self.model.set_rotation(now, rotation)
+            delay = self.model.set_rotation(now, rotation, **self._slats())
             self.model.remember_rotation(now, rotation)
             await self._drive.sync()
             return delay

@@ -5,6 +5,7 @@ import contextlib
 import copy
 import json
 import logging
+import math
 import os
 import tempfile
 from collections.abc import Iterable
@@ -32,16 +33,22 @@ class TravelDirection(StrEnum):
     CLOSE = "close"
 
 
+DEFAULT_TURN_TIME = 1.6
+
+
 @dataclass(frozen=True)
 class ActionSettings:
-    """Settings of a drive action that the user can change.
+    """Settings of an action that the user can change.
 
-    A travel time of 0 means unknown, the target of a drive is then taken over
-    at once.
+    A drive action has the travel times of a full drive, 0 means unknown and
+    the target of a drive is then taken over at once. A rotation action has
+    the turn time of the slats from the minimum to the maximum rotation, 0
+    turns them at once.
     """
 
     travel_time_open: float = 0.0
     travel_time_close: float = 0.0
+    turn_time: float = DEFAULT_TURN_TIME
 
     def travel_time(self, direction: TravelDirection) -> float:
         """Return the travel time of a full drive in seconds."""
@@ -49,18 +56,33 @@ class ActionSettings:
             return self.travel_time_open
         return self.travel_time_close
 
+    def changed(self) -> dict[str, float]:
+        """Return the settings that differ from the defaults."""
+        default = type(self)()
+        return {
+            f.name: getattr(self, f.name)
+            for f in fields(self)
+            if getattr(self, f.name) != getattr(default, f.name)
+        }
+
     @classmethod
     def from_dict(cls, data: Any) -> ActionSettings:
-        """Build settings from stored data, invalid values become 0."""
+        """Build settings from stored data, a missing or invalid value is the default."""
+        default = cls()
         if not isinstance(data, dict):
-            return cls()
-        return cls(**{f.name: _valid_seconds(data.get(f.name)) for f in fields(cls)})
+            return default
+        return cls(
+            **{
+                f.name: _valid_seconds(data.get(f.name), getattr(default, f.name))
+                for f in fields(cls)
+            }
+        )
 
 
-def _valid_seconds(value: Any) -> float:
+def _valid_seconds(value: Any, default: float) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
-        return 0.0
-    return float(value) if value >= 0 else 0.0
+        return default
+    return float(value) if 0 <= value < math.inf else default
 
 
 def _valid_entries(path: Path, data: Any) -> _Entries:
