@@ -35,6 +35,9 @@ class RefreshResult(StrEnum):
     BUSY = "busy"
     EMPTY = "empty"
     ERROR = "error"
+    # Not sent: a command of the destination went out while the request
+    # waited, the command plans its own request.
+    SKIPPED = "skipped"
 
 
 class RefreshCause(StrEnum):
@@ -60,7 +63,8 @@ class RefreshOutcome:
     measured percentage and rotation: a cover without a value in the status
     has no entry. outdated is True when a command of the destination was
     sent after the status request went to the hub; such a status is not taken
-    over.
+    over. A request that waited while a command of the destination was sent is
+    not sent at all, its result is SKIPPED.
     follow_up is the delay in seconds until the status should be requested
     again because a cover deviated from its known position, None if no
     further request is needed. The outcome is truthy only if the hub

@@ -183,20 +183,21 @@ class WebControlPro:
         )
 
     async def _getStatus(
-        self, destinationId: int, sending: Callable[[], None] | None = None
-    ) -> tuple[Any, float]:
+        self, destinationId: int, sending: Callable[[], bool] | None = None
+    ) -> tuple[Any, float] | None:
         """Return the status answer and the seconds the hub took for it.
 
         sending is called right before the request goes to the hub, after the
-        wait for the other requests and the spacing.
+        wait for the other requests and the spacing. If it returns False, the
+        request is not sent and None is returned.
         """
         async with self._status_lock:
             # A command can arrive while the request waits, so check again.
             while (wait := self._status_wait()) > 0:
                 _LOGGER.debug("Status request for %s waits %.2f s", destinationId, wait)
                 await asyncio.sleep(wait)
-            if sending is not None:
-                sending()
+            if sending is not None and not sending():
+                return None
             # The wait for the lock and the spacing is not part of the answer time.
             started = time.monotonic()
             try:

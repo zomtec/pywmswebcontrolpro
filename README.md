@@ -81,9 +81,9 @@ changes" in `CHANGELOG.md`.
 ## Status refresh
 
 `Destination.refresh()` requests the status of a destination once and returns a
-`RefreshOutcome` with the result (`ok`, `busy`, `empty` or `error`) and the values
-of the actions. A "radio busy" answer is not retried by default, because every request
-adds traffic to the radio channel; `retries=2` asks up to two more times. On any
+`RefreshOutcome` with the result (`ok`, `busy`, `empty`, `error` or `skipped`) and the
+values of the actions. A "radio busy" answer is not retried by default, because every
+request adds traffic to the radio channel; `retries=2` asks up to two more times. On any
 failure the previous values stay unchanged. The outcome is truthy only for `ok`.
 
 The destination takes the status over itself and stores it; the application only reads
@@ -108,10 +108,15 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   a new series.
 - `RefreshOutcome.outdated` is `True` when a command to the destination was sent after
   the status request went to the hub. The answer may predate the command, so it is not
-  taken over; the command returns its own delay for the next request. A request that
-  only waited for the spacing of the requests goes to the hub after the command and is
-  taken over. This counts the commands of `Cover`, `Light`, `Load`, `SlatRotation` and
-  `Destination.identify()`, not a scene, which does not tell its destinations.
+  taken over; the command returns its own delay for the next request.
+- A request that still waits for the spacing when a command to the destination is sent
+  is not sent: its result is `RefreshResult.SKIPPED`, it is not counted in
+  `Destination.stats`, and every `refresh()` that waits for it gets this outcome. Its
+  answer would come while the command moves the cover, so it would be ignored or radio
+  busy. The application requests the status after the command with the delay the
+  command returns. Both rules count the commands of `Cover`, `Light`, `Load`,
+  `SlatRotation` and `Destination.identify()`, not a scene, which does not tell its
+  destinations.
 - A `refresh()` while a status request of the same destination still waits for the
   spacing gets the outcome of that request and sends none of its own: the waiting
   request goes to the hub after the call, so its answer is as new. A request that is

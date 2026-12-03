@@ -205,8 +205,10 @@ class Destination:
         by the actions and the measured percentage and rotation by the
         movement models of all drives, whether a cover was asked for or not,
         and stored. A status that went to the hub before a command of the
-        destination was sent is not taken over; a request that only waited
-        for the other requests while the command was sent is. On any failure the previously known
+        destination was sent is not taken over. A request that waited for the
+        other requests while a command of the destination was sent is not sent,
+        the command plans its own request (result SKIPPED, not counted in
+        stats). On any failure the previously known
         values stay unchanged. The outcome tells how each cover took the
         measurement over and when to ask again. It is counted in stats
         instead of being logged for every failure. With raise_on_error a
@@ -246,6 +248,14 @@ class Destination:
         result, values, duration, commands = await self._request_status(
             retries, raise_on_error, waiting
         )
+        if result is RefreshResult.SKIPPED:
+            _LOGGER.debug(
+                "Status of %s (%s), %s: skipped, a command was sent while it waited",
+                self,
+                self._id,
+                cause.value,
+            )
+            return RefreshOutcome(result)
         self._record(result, cause, duration)
         if result is not RefreshResult.OK:
             self._follow_ups = 0
@@ -312,25 +322,28 @@ class Destination:
     ) -> tuple[RefreshResult, dict[int, dict[str, Any]], float | None, int]:
         """Return the result, the values and the answer time of the last request.
 
-        The last item is the command count when the last request went to the
-        hub, a command sent later makes its answer outdated.
+        The last item is the command count when the request started, a command
+        sent while it waits skips it and one sent later makes its answer
+        outdated.
         """
         status: dict[str, Any] = {}
         duration: float | None = None
         commands = self._commands
 
-        def sending() -> None:
-            nonlocal commands
-            commands = self._commands
+        def sending() -> bool:
             self._sent(waiting)
+            return self._commands == commands
 
         for attempt in range(retries + 1):
             try:
-                status, duration = await self._control._getStatus(self._id, sending)
+                answer = await self._control._getStatus(self._id, sending)
             except WebControlProError:
                 if raise_on_error:
                     raise
                 return RefreshResult.ERROR, {}, None, commands
+            if answer is None:
+                return RefreshResult.SKIPPED, {}, None, commands
+            status, duration = answer
             if ERROR_RADIO_BUSY not in (status.get("errors") or ()):
                 break
             if attempt < retries:
