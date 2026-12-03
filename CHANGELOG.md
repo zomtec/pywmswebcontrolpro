@@ -51,9 +51,10 @@ Added:
   `RefreshOutcome.outdated` (a command of the destination was sent after the status
   request went to the hub, the status is not taken over). A request that waited for the
   spacing of the requests while a command of the destination was sent is not sent at
-  all: `RefreshResult.SKIPPED`, not counted in the statistics. Its answer would come
-  while the command moves the cover and is ignored or radio busy; the command plans its
-  own request.
+  all: `RefreshResult.SKIPPED`, not counted in the statistics, without waiting for the
+  spacing after the command. Its answer would come while the command moves the cover
+  and is ignored or radio busy; the command plans its own request, and a refresh after
+  the command does not join the skipped one.
 - `Destination.light()` and `Destination.load()` return the commands of a light (with
   dimming for a dimmer) and of a load: `turn_on()`, `turn_off()`, `set_brightness()`,
   `is_on` and `brightness`. A command keeps the state it set also when no status came

@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 
@@ -302,6 +302,8 @@ class FakeTime:
     def __init__(self) -> None:
         self.now = 1000.0
         self.sleeps: list[float] = []
+        # Runs once at the end of the next sleep, like a call meanwhile.
+        self.during_sleep: Callable[[], Awaitable[Any]] | None = None
 
     def monotonic(self) -> float:
         return self.now
@@ -309,6 +311,9 @@ class FakeTime:
     async def sleep(self, delay: float) -> None:
         self.sleeps.append(delay)
         self.now += delay
+        if (during := self.during_sleep) is not None:
+            self.during_sleep = None
+            await during()
 
 
 @pytest.fixture
@@ -358,6 +363,30 @@ async def test_status_request_waits_after_a_command(
 
     assert fake_time.sleeps == [1.5]
     assert [r["command"] for r in gateway.requests[-2:]] == ["action", "getStatus"]
+
+
+async def test_status_request_is_skipped_without_a_second_wait(
+    make_control: Callable[..., WebControlPro],
+    gateway: FakeGateway,
+    fake_time: FakeTime,
+) -> None:
+    """A command during the wait skips the request at once.
+
+    Waiting for the spacing of that command would only hold the requests of
+    the other destinations back.
+    """
+    control = make_control(request_spacing=10.0, command_spacing=2.0)
+    await control.refresh()
+    dest = control.dests[DEST_ID]
+    gateway.status_answers = [status_ok()]
+    await dest.refresh()
+    fake_time.during_sleep = lambda: dest.covers[ACTION_ID].move(40)
+
+    outcome = await dest.refresh()
+
+    assert outcome.result is RefreshResult.SKIPPED
+    assert fake_time.sleeps == [10.0]
+    assert gateway.status_requests == 1
 
 
 @pytest.mark.parametrize(
