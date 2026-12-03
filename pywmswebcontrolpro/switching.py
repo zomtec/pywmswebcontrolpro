@@ -45,7 +45,7 @@ class SwitchedDevice:
     @property
     def is_on(self) -> bool | None:
         """Return True if switched on, None while the state is unknown."""
-        state = self._switch._params.get(ON_OFF_STATE)
+        state = self._switch.values.get(ON_OFF_STATE)
         return None if state is None else bool(state)
 
     async def turn_on(self) -> float:

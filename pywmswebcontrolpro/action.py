@@ -1,7 +1,9 @@
 """An action of a destination with its stored settings and movement model."""
 
 import math
+from collections.abc import Mapping
 from dataclasses import asdict, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from .const import (
@@ -131,6 +133,23 @@ class Action:
         """Return the function of the action."""
         return self._actionDescription
 
+    @property
+    def config(self) -> Mapping[str, Any]:
+        """Return the configuration of the hub without id, type and description.
+
+        For example the limits minValue and maxValue as the hub reports them.
+        """
+        return MappingProxyType(self._attrs)
+
+    @property
+    def values(self) -> Mapping[str, Any]:
+        """Return the values of the last status or of a later accepted command.
+
+        Empty until a status or a command of a facade set them, for example
+        percentage, rotation or onOffState.
+        """
+        return MappingProxyType(self._params)
+
     # --- Private methods ---
 
     def _rotation_defaults(self) -> dict[str, Any]:
@@ -144,6 +163,11 @@ class Action:
                 _MAX_VALUE: ROTATION_LIMIT_DEFAULT,
             }
         return {}
+
+    def _rotation_limit(self, name: str) -> Any:
+        if name in self._overwrites:
+            return self._overwrites[name]
+        return self._defaults.get(name, self._attrs.get(name))
 
     def _update_params(self, value: dict[str, Any]) -> None:
         self._params.update(value)
@@ -234,7 +258,7 @@ class Action:
         An overwrite wins over the default for the firmware bug, which wins
         over the limits of the hub.
         """
-        return self.minValue, self.maxValue
+        return self._rotation_limit(_MIN_VALUE), self._rotation_limit(_MAX_VALUE)
 
     async def set_rotation_range(
         self, *, minimum: float | None = None, maximum: float | None = None
@@ -303,32 +327,6 @@ class Action:
         """
         self._publish()
         await self._store.flush()
-
-    def __getattr__(self, name: str) -> Any:
-        if name.startswith("_"):
-            raise AttributeError(name)
-        if name in self._overwrites:
-            return self._overwrites[name]
-        if name.startswith("wms__"):
-            return self._attrs.get(name[5:])
-        if name in self._defaults:
-            return self._defaults[name]
-        return self._attrs.get(name)
-
-    def __getitem__(self, name: str) -> Any:
-        if name in self._overwrites:
-            return self._overwrites[name]
-        return self._params.get(name)
-
-    def __setitem__(self, name: str, value: Any) -> None:
-        if name in self._attrs:
-            self._overwrites[name] = value
-        elif name in self._params:
-            self._params[name] = value
-
-    def __delitem__(self, name: str) -> None:
-        if name in self._overwrites:
-            del self._overwrites[name]
 
     def prep(self, **kwargs: Any) -> ActionList:
         """Return an action list with this action and the given parameters."""

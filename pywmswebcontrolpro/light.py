@@ -36,7 +36,7 @@ class Light(SwitchedDevice):
         """Return the brightness in percent, None if unknown or not dimmable."""
         if self._dimming is None:
             return None
-        return valid_percentage(self._dimming._params.get(PERCENTAGE))
+        return valid_percentage(self._dimming.values.get(PERCENTAGE))
 
     async def set_brightness(self, percentage: float) -> float:
         """Dim to a brightness in percent, rounded to whole numbers for the hub.

@@ -862,7 +862,7 @@ async def test_status_requested_during_a_command_is_not_taken_over(
     assert outcome.measurements == {}
     assert outcome.follow_up is None
     assert cover.model.drive_target == 40
-    assert cover.drive["percentage"] is None
+    assert "percentage" not in cover.drive.values
 
 
 async def test_awning_and_valance_share_the_follow_ups(

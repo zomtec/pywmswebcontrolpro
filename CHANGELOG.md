@@ -11,6 +11,13 @@ Breaking changes:
   movement models of all drives of the destination and stores them. An application
   that still hands `RefreshOutcome.values` to `Cover.apply_measurement` gets no
   deviation any more, it uses `RefreshOutcome.follow_up` instead.
+- `Action` has no untyped access any more: `action.<name>` for a field of the
+  configuration (`__getattr__`, also with the prefix `wms__`) and `action["<name>"]`
+  (`__getitem__`, `__setitem__`, `__delitem__`) are gone. `Action.config` returns the
+  configuration of the hub and `Action.values` the values of the last status or of a
+  later accepted command, both read-only. A state is set by the commands of the facades
+  (`Cover`, `Light`, `Load`, `SlatRotation`), rotation limits with
+  `Action.set_rotation_range()` and `Action.reset_rotation_range()`.
 
 Added:
 

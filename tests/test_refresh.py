@@ -125,7 +125,7 @@ async def test_retry_succeeds_after_busy(
 
     assert outcome.result is RefreshResult.OK
     assert outcome.values == {ACTION_ID: {"percentage": 55}}
-    assert dest.actions[ACTION_ID]["percentage"] == 55
+    assert dest.actions[ACTION_ID].values["percentage"] == 55
     assert gateway.status_requests == 2
 
 
@@ -150,7 +150,7 @@ async def test_failure_keeps_previous_values(
 
     await dest.refresh(retries=0)
 
-    assert dest.actions[ACTION_ID]["percentage"] == 30
+    assert dest.actions[ACTION_ID].values["percentage"] == 30
     assert dest.status["details"][0]["data"]["productData"][0]["value"] == {
         "percentage": 30
     }

@@ -62,8 +62,8 @@ failure the previous values stay unchanged. The outcome is truthy only for `ok`.
 The destination takes the status over itself and stores it; the application only reads
 the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next request:
 
-- The values go to the actions, so `Light.is_on`, `Light.brightness`, `Load.is_on` and
-  `SlatRotation.rotation` show them. The measured percentage and rotation go to the
+- The values go to the actions (`Action.values`, read-only), so `Light.is_on`,
+  `Light.brightness`, `Load.is_on` and `SlatRotation.rotation` show them. The measured percentage and rotation go to the
   movement model of every drive of the destination, also when the application never
   asked for its cover. A model ignores them while it calculates a drive (see "Cover
   commands" below).
