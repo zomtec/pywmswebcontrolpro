@@ -7,9 +7,18 @@ Breaking changes:
 - `TravelSettings.combine_window_untimed` is gone. `TravelSettings.combine_window`
   (now 0.5 seconds) applies to drives and rotations with and without a travel or turn
   time.
+- `Destination.refresh()` takes the measured percentage and rotation over into the
+  movement models of all drives of the destination and stores them. An application
+  that still hands `RefreshOutcome.values` to `Cover.apply_measurement` gets no
+  deviation any more, it uses `RefreshOutcome.follow_up` instead.
 
 Added:
 
+- `RefreshOutcome.measurements` (by drive action id, how each cover took the status
+  over), `RefreshOutcome.follow_up` (seconds until the status should be requested
+  again after a deviation, at most 3 times in a row for each destination) and
+  `RefreshOutcome.outdated` (a command of the destination was sent while the status was
+  requested, the status is not taken over).
 - `Destination.light()` and `Destination.load()` return the commands of a light (with
   dimming for a dimmer) and of a load: `turn_on()`, `turn_off()`, `set_brightness()`,
   `is_on` and `brightness`. A command keeps the state it set also when no status came

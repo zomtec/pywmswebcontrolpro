@@ -59,6 +59,32 @@ of the actions. A "radio busy" answer is not retried by default, because every r
 adds traffic to the radio channel; `retries=2` asks up to two more times. On any
 failure the previous values stay unchanged. The outcome is truthy only for `ok`.
 
+The destination takes the status over itself and stores it; the application only reads
+the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next request:
+
+- The values go to the actions, so `Light.is_on`, `Light.brightness`, `Load.is_on` and
+  `SlatRotation.rotation` show them. The measured percentage and rotation go to the
+  movement model of every drive of the destination, also when the application never
+  asked for its cover. A model ignores them while it calculates a drive (see "Cover
+  commands" below).
+- `RefreshOutcome.measurements` tells by drive action id how each cover took its values
+  over (`Measurement.applied`, `Measurement.deviation` from the known percentage by
+  more than `TravelSettings.percentage_tolerance`). A cover without a valid value in
+  the status has no entry.
+- `RefreshOutcome.follow_up` is the delay in seconds until the status should be
+  requested again, `None` if no further request is needed. A deviation means that the
+  cover moved without a command of the library or still moves, so the status is asked
+  again after `FOLLOW_UP_DELAY` (30 seconds) until two results match, at most
+  `MAX_FOLLOW_UPS` (3) times in a row (both in `pywmswebcontrolpro/destination.py`).
+  The count belongs to the destination: an awning and its valance are asked again
+  together. A command to the destination, a failed request or a matching result starts
+  a new series.
+- `RefreshOutcome.outdated` is `True` when a command to the destination was sent while
+  the status was requested. The answer may predate the command, so it is not taken
+  over; the command returns its own delay for the next request. This counts the
+  commands of `Cover`, `Light`, `Load`, `SlatRotation` and `Destination.identify()`,
+  not a scene, which does not tell its destinations.
+
 `WebControlPro(request_spacing=...)` sets the minimum pause between two status requests
 to the hub (default 0.5 seconds).
 
@@ -208,8 +234,10 @@ with commands that keep the two together:
   requested to check the result. A command that the hub rejects raises a
   `WebControlProError` and leaves the model unchanged.
   `advance()` and `apply_measurement(percentage, rotation)` use the same clock as the
-  commands, `apply_measurement` stores a change at once. The hub takes whole numbers, so the percentage and the rotation are
-  rounded when they are sent.
+  commands, `apply_measurement` stores a change at once. `Destination.refresh()`
+  applies the measured values itself, `apply_measurement` is for values from elsewhere.
+  The hub takes whole numbers, so the percentage and the rotation are rounded when they
+  are sent.
 - A command counts as running while the model drives the cover or turns the slats and
   up to 0.5 seconds after (travel or turn times that are a bit too short). Without a
   travel or turn time (0 seconds) it counts as running up to 0.5 seconds after the hub

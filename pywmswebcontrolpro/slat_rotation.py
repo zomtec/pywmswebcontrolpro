@@ -57,6 +57,7 @@ class SlatRotation:
             raise ValueError(f"Rotation must be a finite number: {rotation}")
         value = math.floor(rotation + 0.5)
         async with self._lock:
+            self._dest._start_command()
             await self._rotation.prep(**{ROTATION: value})(
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )

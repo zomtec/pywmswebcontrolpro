@@ -59,6 +59,7 @@ class SwitchedDevice:
     async def _send(self, action: Action, values: dict[str, Any], *, on: bool) -> float:
         """Send values to an action and take them and the switch state over."""
         async with self._lock:
+            self._dest._start_command()
             await action.prep(**values)(
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
