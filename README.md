@@ -260,7 +260,10 @@ with commands that keep the two together:
 - Commands of one destination wait for each other, so the second of two commands that
   arrive together sees the result of the first.
 
-The 0.5 seconds are `TravelSettings.combine_window`. A drive that the library did not
+The 0.5 seconds are `COMBINE_WINDOW` in `pywmswebcontrolpro/cover.py`, where `Cover`
+keeps the last drive and rotation it sent; the movement model in `travel.py` only
+calculates the movement. `Cover.drive_target` is the target of the last accepted
+drive, `None` after a stop or a rotation alone. A drive that the library did not
 send, for example from a wall switch, is not known and not taken along.
 
 ### Awning and valance

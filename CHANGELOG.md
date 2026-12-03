@@ -4,9 +4,14 @@
 
 Breaking changes:
 
-- `TravelSettings.combine_window_untimed` is gone. `TravelSettings.combine_window`
-  (now 0.5 seconds) applies to drives and rotations with and without a travel or turn
-  time.
+- The rule when a drive and a rotation are sent together moved from the movement model
+  (`travel.py`) to `Cover` (`cover.py`), the model only calculates the movement.
+  `TravelSettings.combine_window`, `combine_window_untimed` and `stop_repeat_window`
+  are gone: `COMBINE_WINDOW` (0.5 seconds, for drives and rotations with and without a
+  travel or turn time) and `STOP_REPEAT_WINDOW` (1 second) are constants in `cover.py`.
+  `CoverModel.drive_running()`, `remember_rotation()` and `recent_rotation()` are gone,
+  `CoverModel.drive_target` is `Cover.drive_target`. New `CoverModel.movement_end`: the
+  time when the calculated movement ends.
 - `Destination.refresh()` takes the measured percentage and rotation over into the
   movement models of all drives of the destination and stores them. An application
   that still hands `RefreshOutcome.values` to `Cover.apply_measurement` gets no

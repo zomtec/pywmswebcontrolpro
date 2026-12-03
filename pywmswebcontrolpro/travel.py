@@ -31,16 +31,6 @@ class TravelSettings:
     settle_rotation: float = 5.0
     settle_unknown_travel: float = 120.0
     percentage_tolerance: int = 3
-    # The hub runs only the last command of a destination and aborts a running
-    # one. A command counts as running while the model moves the cover or the
-    # slats and this long after, or this long after the hub accepted it when
-    # the model has no travel or turn time. Meanwhile a rotation is sent
-    # together with the drive and a drive repeats the rotation. Automations
-    # and scenes send their commands right after each other.
-    combine_window: float = 0.5
-    # A second stop this soon after a stop, with no command between, is not
-    # sent again: the hub already stops, it would only add radio traffic.
-    stop_repeat_window: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -178,18 +168,12 @@ class CoverModel:
         self.rotation: int | None = None
         self.source: PositionSource | None = None
         self._motion: _Motion | None = None
-        self._drive_target: float | None = None
-        self._drive_accepted_at: float | None = None
-        self._drive_end: float | None = None
-        # The rotation the user sent and the end of its turn in the model.
-        self._last_rotation: tuple[int, float] | None = None
 
     def __repr__(self) -> str:
         """Return the state of the model for debug logs."""
         return (
             f"CoverModel(percentage={self.percentage!r}, rotation={self.rotation!r}, "
-            f"source={self.source!r}, motion={self._motion!r}, "
-            f"drive_target={self._drive_target!r}, drive_end={self._drive_end!r})"
+            f"source={self.source!r}, motion={self._motion!r})"
         )
 
     # --- State ---
@@ -224,53 +208,15 @@ class CoverModel:
         return self._motion.end_rotation
 
     @property
-    def drive_target(self) -> float | None:
-        """Return the target of the last accepted drive, None after a stop."""
-        return self._drive_target
+    def movement_end(self) -> float | None:
+        """Return when the calculated movement ends, None if none was started.
 
-    def _forget_commands(self) -> None:
-        self._drive_target = None
-        self._drive_accepted_at = None
-        self._drive_end = None
-        self._last_rotation = None
-
-    def drive_running(self, now: float) -> bool:
-        """Return True while a new rotation has to be sent with the last drive.
-
-        That is while the calculated drive runs and up to combine_window after
-        its calculated end, or after it was accepted.
+        The time is that of the last command, call advance to end a movement
+        that is over.
         """
-        self.advance(now)
-        if self._drive_target is None:
-            return False
-        if self.is_travelling:
-            return True
-        end = (
-            self._drive_end if self._drive_end is not None else self._drive_accepted_at
-        )
-        return end is not None and now - end <= self.settings.combine_window
-
-    def remember_rotation(self, now: float, rotation: int) -> None:
-        """Keep a rotation that the user sent, a drive while it runs repeats it.
-
-        Call it right after the command that sent the rotation.
-        """
-        motion = self._motion
-        end = now if motion is None else motion.started_at + motion.duration
-        self._last_rotation = (rotation, max(now, end))
-
-    def recent_rotation(self, now: float) -> int | None:
-        """Return the rotation of the running command, if it brought one.
-
-        A command runs while the model turns the slats or drives the cover
-        and up to combine_window after, or after it was accepted.
-        """
-        if self._last_rotation is None:
+        if self._motion is None:
             return None
-        rotation, end = self._last_rotation
-        if now - end > self.settings.combine_window:
-            return None
-        return rotation
+        return self._motion.started_at + self._motion.duration
 
     # --- Time ---
 
@@ -347,9 +293,6 @@ class CoverModel:
         start = self.percentage
         self._motion = None
         self.source = PositionSource.CALCULATED
-        self._drive_target = target
-        self._drive_accepted_at = now
-        self._drive_end = None
 
         if start is None:
             self.percentage = target
@@ -404,7 +347,6 @@ class CoverModel:
             last_turn=last_turn,
         )
         self._motion = motion
-        self._drive_end = now + motion.duration
         self.advance(now)
         return motion.duration + self.settings.settle_after_travel
 
@@ -422,7 +364,6 @@ class CoverModel:
         """
         self.advance(now)
         self._motion = None
-        self._forget_commands()
         self.source = PositionSource.CALCULATED
         return self._turn(now, rotation, rotation_range, turn_times)
 
@@ -457,15 +398,12 @@ class CoverModel:
             drive=0.0,
             last_turn=duration,
         )
-        if self._drive_target is not None:
-            self._drive_end = now + duration
         return duration + self.settings.settle_after_travel
 
     def stop(self, now: float) -> float:
         """Handle an accepted stop command, percentage and rotation freeze."""
         self.advance(now)
         self._motion = None
-        self._forget_commands()
         if self.percentage is not None:
             self.source = PositionSource.CALCULATED
         return self.settings.settle_after_stop
