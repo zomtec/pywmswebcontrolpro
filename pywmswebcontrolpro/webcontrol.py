@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -182,13 +182,21 @@ class WebControlPro:
             WMS_WebControl_pro_API_command_getConfiguration
         )
 
-    async def _getStatus(self, destinationId: int) -> tuple[Any, float]:
-        """Return the status answer and the seconds the hub took for it."""
+    async def _getStatus(
+        self, destinationId: int, sending: Callable[[], None] | None = None
+    ) -> tuple[Any, float]:
+        """Return the status answer and the seconds the hub took for it.
+
+        sending is called right before the request goes to the hub, after the
+        wait for the other requests and the spacing.
+        """
         async with self._status_lock:
             # A command can arrive while the request waits, so check again.
             while (wait := self._status_wait()) > 0:
                 _LOGGER.debug("Status request for %s waits %.2f s", destinationId, wait)
                 await asyncio.sleep(wait)
+            if sending is not None:
+                sending()
             # The wait for the lock and the spacing is not part of the answer time.
             started = time.monotonic()
             try:

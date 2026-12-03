@@ -106,9 +106,10 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   The count belongs to the destination: an awning and its valance are asked again
   together. A command to the destination, a failed request or a matching result starts
   a new series.
-- `RefreshOutcome.outdated` is `True` when a command to the destination was sent while
-  the status was requested. The answer may predate the command, so it is not taken
-  over; the command returns its own delay for the next request. This counts the
+- `RefreshOutcome.outdated` is `True` when a command to the destination was sent after
+  the status request went to the hub. The answer may predate the command, so it is not
+  taken over. A request that only waited for the spacing of the requests goes to the hub
+  after the command and is taken over; the command returns its own delay for the next request. This counts the
   commands of `Cover`, `Light`, `Load`, `SlatRotation` and `Destination.identify()`,
   not a scene, which does not tell its destinations.
 
