@@ -113,7 +113,9 @@ class _Motion:
 
     One motor drives the cover and turns the slats: when the drive starts,
     the slats turn to the rotation of its direction while the cover drives.
-    After the target, the slats turn to the rotation for the end.
+    After the target, the slats turn to the rotation for the end. turns_back
+    tells that no rotation was sent and the motor turns the slats back to
+    the rotation they had before the drive.
     """
 
     started_at: float
@@ -125,6 +127,7 @@ class _Motion:
     first_turn: float
     drive: float
     last_turn: float
+    turns_back: bool = False
 
     @property
     def drive_phase(self) -> float:
@@ -221,6 +224,15 @@ class CoverModel:
         return self._motion.end_rotation
 
     @property
+    def turns_back(self) -> bool:
+        """Return True while the slats turn back to the rotation before a drive.
+
+        The motor does this itself after a drive without a rotation, so the
+        rotation is not sent with a later command.
+        """
+        return self._motion is not None and self._motion.turns_back
+
+    @property
     def movement_end(self) -> float | None:
         """Return when the calculated movement ends, None if none was started.
 
@@ -296,13 +308,18 @@ class CoverModel:
         the minimum up and the maximum down, as the drive starts, since the
         same motor turns them; the travel times include this turn. After the
         target the slats turn to the rotation for the end; without one the
-        hub turns them back to the rotation they had before the drive.
-        turn_times are the times of the slats over the whole
-        rotation range, to the minimum and to the maximum rotation.
+        motor turns them back to the rotation they had before the drive, also
+        when the drive replaces a running drive without a rotation.
+        turn_times are the times of the slats over the whole rotation range,
+        to the minimum and to the maximum rotation.
 
         Returns the delay in seconds until the settle poll.
         """
         self.advance(now)
+        turns_back = rotation is None and rotation_range is not None
+        if turns_back:
+            rotation = self.pending_rotation if self.turns_back else self.rotation
+            turns_back = rotation is not None
         target = clamp_percent(target)
         start = self.percentage
         self._motion = None
@@ -319,14 +336,11 @@ class CoverModel:
             self.percentage = target
             if rotation is None:
                 return self.settings.settle_rotation
-            return self._turn(now, rotation, rotation_range, turn_times)
+            return self._turn(now, rotation, rotation_range, turn_times, turns_back)
 
         opening = target < start
         drive_rotation: int | None = None
         first_turn = last_turn = 0.0
-        if rotation is None and rotation_range is not None:
-            # After a drive with a target only the hub turns the slats back.
-            rotation = self.rotation
         if rotation_range is not None:
             limit = rotation_range[0] if opening else rotation_range[1]
             drive_rotation = math.floor(limit + 0.5)
@@ -362,6 +376,7 @@ class CoverModel:
             first_turn=first_turn,
             drive=full_time * distance / 100,
             last_turn=last_turn,
+            turns_back=turns_back,
         )
         self._motion = motion
         self.advance(now)
@@ -390,6 +405,7 @@ class CoverModel:
         rotation: int,
         rotation_range: tuple[float, float] | None,
         turn_times: tuple[float, float],
+        turns_back: bool = False,
     ) -> float:
         duration = (
             0.0
@@ -414,6 +430,7 @@ class CoverModel:
             first_turn=0.0,
             drive=0.0,
             last_turn=duration,
+            turns_back=turns_back,
         )
         return duration + self.settings.settle_after_travel
 

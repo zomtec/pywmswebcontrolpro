@@ -426,7 +426,22 @@ async def test_rejected_combined_command_keeps_the_running_drive(
     assert cover.model.pending_rotation == 75
     gateway.command_answer = {"status": 0}
     await cover.move(60)
-    assert commands(gateway)[-1] == [drive(60), rotate(75)]
+    assert commands(gateway)[-1] == [drive(60)]
+
+
+async def test_changed_drive_does_not_send_the_rotation_to_turn_back(
+    cover: Cover, gateway: FakeGateway, clock: Clock
+) -> None:
+    """The motor turns the slats back by itself after drives without a rotation."""
+    await cover.move(40)
+    clock.at(10)
+
+    await cover.move(60)
+
+    assert commands(gateway)[-1] == [drive(60)]
+    clock.at(100)
+    cover.advance()
+    assert cover.model.rotation == 75
 
 
 async def test_rejected_rotation_is_not_repeated(

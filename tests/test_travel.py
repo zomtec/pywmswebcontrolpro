@@ -317,6 +317,20 @@ def test_t21_drive_without_travel_time_keeps_the_rotation_before_the_drive() -> 
     assert model.rotation == 0
 
 
+def test_t21_changed_drive_turns_the_slats_back_to_the_first_rotation() -> None:
+    """A drive that replaces a running one keeps the rotation from before both."""
+    model = known(10, 0)
+    model.start_move(0.0, 50, 40, 40, rotation_range=SLATS)
+    model.advance(5.0)
+
+    model.start_move(5.0, 30, 40, 40, rotation_range=SLATS)
+
+    assert model.turns_back
+    assert model.pending_rotation == 0
+    assert model.advance(100.0) is True
+    assert model.rotation == 0
+
+
 def test_t21_drive_without_rotation_turns_the_slats_back() -> None:
     """The hub turns the slats back to the rotation they had before the drive."""
     model = known(10, 0)

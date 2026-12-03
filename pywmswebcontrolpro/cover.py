@@ -167,8 +167,9 @@ class Cover:
         Without a rotation, a slat drive sends the first of these: the
         rotation of the running command, the minimum rotation when it
         opens fully and the maximum when it closes fully like the hub does,
-        the rotation of the running drive. A rotation for a drive without
-        slats raises NotImplementedError.
+        the rotation sent with the running drive. Otherwise it sends none and
+        the motor turns the slats back to the rotation before the drive. A
+        rotation for a drive without slats raises NotImplementedError.
         """
         async with self._lock:
             turn: int | None = None
@@ -294,7 +295,8 @@ class Cover:
             return math.floor(minimum + 0.5)
         if percentage == 100:
             return math.floor(maximum + 0.5)
-        return self.model.pending_rotation
+        # The motor turns the slats back by itself, sending it is not needed.
+        return None if self.model.turns_back else self.model.pending_rotation
 
     async def _move(
         self, percentage: float, rotation: int | None, remember: bool
