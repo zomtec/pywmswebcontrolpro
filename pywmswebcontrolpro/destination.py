@@ -90,6 +90,9 @@ class Destination:
         # Counts the commands, a status requested before one is not taken over.
         self._commands = 0
         self._follow_ups = 0
+        # The outcome of a status request that waits for the other requests.
+        # A refresh meanwhile takes it, its answer is newer than the call.
+        self._waiting: asyncio.Future[RefreshOutcome] | None = None
         # Every drive has a cover from the start, so its model is restored and
         # takes every status over.
         self._covers = {
@@ -209,9 +212,39 @@ class Destination:
         instead of being logged for every failure. With raise_on_error a
         WebControlProError of the request is raised instead of counted.
         cause tells the statistics a regular request from one after a command.
+        A refresh while a request of the destination still waits to be sent
+        gets the outcome of that request instead of sending its own.
         """
+        if not raise_on_error and (waiting := self._waiting) is not None:
+            _LOGGER.debug("Status of %s (%s) joins the waiting request", self, self._id)
+            return await asyncio.shield(waiting)
+        if raise_on_error:
+            return await self._refresh(retries, True, cause, None)
+        waiting = self._waiting = asyncio.get_running_loop().create_future()
+        try:
+            outcome = await self._refresh(retries, False, cause, waiting)
+        except BaseException:
+            self._sent(waiting)
+            waiting.cancel()
+            raise
+        self._sent(waiting)
+        waiting.set_result(outcome)
+        return outcome
+
+    def _sent(self, waiting: asyncio.Future[RefreshOutcome] | None) -> None:
+        """Let later refreshes send their own request."""
+        if waiting is not None and self._waiting is waiting:
+            self._waiting = None
+
+    async def _refresh(
+        self,
+        retries: int,
+        raise_on_error: bool,
+        cause: RefreshCause,
+        waiting: asyncio.Future[RefreshOutcome] | None,
+    ) -> RefreshOutcome:
         result, values, duration, commands = await self._request_status(
-            retries, raise_on_error
+            retries, raise_on_error, waiting
         )
         self._record(result, cause, duration)
         if result is not RefreshResult.OK:
@@ -272,7 +305,10 @@ class Destination:
         return None
 
     async def _request_status(
-        self, retries: int, raise_on_error: bool
+        self,
+        retries: int,
+        raise_on_error: bool,
+        waiting: asyncio.Future[RefreshOutcome] | None,
     ) -> tuple[RefreshResult, dict[int, dict[str, Any]], float | None, int]:
         """Return the result, the values and the answer time of the last request.
 
@@ -286,6 +322,7 @@ class Destination:
         def sending() -> None:
             nonlocal commands
             commands = self._commands
+            self._sent(waiting)
 
         for attempt in range(retries + 1):
             try:

@@ -1,5 +1,6 @@
 """Tests for the status refresh of a destination."""
 
+import asyncio
 import time
 from collections.abc import Callable
 from datetime import timedelta
@@ -22,6 +23,7 @@ from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import (
     ACTION_ID,
+    DEST_ID,
     STATUS_BUSY,
     STATUS_EMPTY,
     STATUS_NO_DETAILS,
@@ -509,3 +511,34 @@ async def test_stats_snapshot_keeps_its_causes_and_recent_results(
     assert snapshot.causes == {RefreshCause.COMMAND: {RefreshResult.OK: 1}}
     assert snapshot.recent_success_rate == 100.0
     assert dest.stats.recent_success_rate == 50.0
+
+
+async def test_refresh_while_a_request_waits_takes_its_answer(
+    make_control: Callable[..., WebControlPro], gateway: FakeGateway
+) -> None:
+    """A request that waits for the spacing goes to the hub after both calls."""
+    control = make_control(request_spacing=0.05)
+    await control.refresh()
+    dest = control.dests[DEST_ID]
+    gateway.status_answers = [status_ok(10), status_ok(20)]
+    await dest.refresh()
+
+    first, second = await asyncio.gather(dest.refresh(), dest.refresh())
+
+    assert gateway.status_requests == 2
+    assert second is first
+    assert first.values == {ACTION_ID: {"percentage": 20}}
+
+
+async def test_refresh_after_the_request_was_sent_sends_its_own(
+    dest: Destination, gateway: FakeGateway
+) -> None:
+    """An answer on its way can predate the call, so a new request follows."""
+    gateway.status_delay = 0.01
+    gateway.status_answers = [status_ok(10), status_ok(20)]
+
+    first, second = await asyncio.gather(dest.refresh(), dest.refresh())
+
+    assert gateway.status_requests == 2
+    assert first.values == {ACTION_ID: {"percentage": 10}}
+    assert second.values == {ACTION_ID: {"percentage": 20}}
