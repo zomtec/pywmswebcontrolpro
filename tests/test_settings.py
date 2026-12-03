@@ -10,6 +10,7 @@ import pytest
 
 from pywmswebcontrolpro import settings, store
 from pywmswebcontrolpro.action import Action
+from pywmswebcontrolpro.cover import Cover
 from pywmswebcontrolpro.settings import ActionSettings, TravelDirection
 from pywmswebcontrolpro.store import SETTINGS_FILE, STATE_FILE, STORE_VERSION
 from pywmswebcontrolpro.travel import PositionSource
@@ -41,6 +42,11 @@ async def new_action(
     control = make_control(persist=str(persist) if persist else None)
     await control.refresh()
     return control.dests[DEST_ID].actions[action_id]
+
+
+def cover_of(action: Action) -> Cover:
+    """Return the cover of a drive action."""
+    return action._dest.covers[action.id]
 
 
 def dest_dir(persist: Path, dest_id: int = DEST_ID) -> Path:
@@ -121,7 +127,7 @@ async def test_stored_data_is_known_without_a_sync(
     action = await new_action(make_control, tmp_path)
 
     assert action.settings == ActionSettings(20.0, 0.0)
-    assert action.model.percentage_int == 40
+    assert cover_of(action).model.percentage_int == 40
 
 
 async def test_set_travel_time_keeps_other_direction(
@@ -161,11 +167,11 @@ async def test_drive_actions_are_independent(
     )
 
     await first.set_travel_time(TravelDirection.OPEN, 40)
-    first.apply_measurement(0.0, 70, 10)
-    await first.sync()
+    cover_of(first).model.apply_measurement(0.0, 70, 10)
+    await cover_of(first).sync()
 
     assert second.settings == ActionSettings()
-    assert second.model.percentage is None
+    assert cover_of(second).model.percentage is None
     assert list(stored_settings(tmp_path)) == [ACTION]
     assert list(stored_state(tmp_path)) == [ACTION]
 
@@ -176,8 +182,8 @@ async def test_settings_and_state_are_stored_in_their_own_file(
     """Each file holds only its kind of data and only what is known."""
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.OPEN, 40)
-    action.apply_measurement(0.0, 70, None)
-    await action.sync()
+    cover_of(action).model.apply_measurement(0.0, 70, None)
+    await cover_of(action).sync()
 
     assert stored_settings(tmp_path) == {
         ACTION: {"settings": {"travel_time_open": 40.0}}
@@ -195,8 +201,8 @@ async def test_state_change_does_not_write_the_settings(
     await action.set_travel_time(TravelDirection.OPEN, 40)
     writes = count_writes(monkeypatch)
 
-    action.apply_measurement(0.0, 70, None)
-    await action.sync()
+    cover_of(action).model.apply_measurement(0.0, 70, None)
+    await cover_of(action).sync()
 
     assert writes == [DEST_STATE]
 
@@ -206,14 +212,14 @@ async def test_state_survives_restart(
 ) -> None:
     """Percentage and rotation are restored after a restart and marked restored."""
     action = await new_action(make_control, tmp_path)
-    action.apply_measurement(0.0, 35, -20)
-    await action.sync()
+    cover_of(action).model.apply_measurement(0.0, 35, -20)
+    await cover_of(action).sync()
 
     restarted = await new_action(make_control, tmp_path)
 
-    assert restarted.model.percentage_int == 35
-    assert restarted.model.rotation == -20
-    assert restarted.model.source is PositionSource.RESTORED
+    assert cover_of(restarted).model.percentage_int == 35
+    assert cover_of(restarted).model.rotation == -20
+    assert cover_of(restarted).model.source is PositionSource.RESTORED
 
 
 async def test_running_drive_is_restored_at_its_target(
@@ -222,14 +228,14 @@ async def test_running_drive_is_restored_at_its_target(
     """A drive that was running at shutdown is restored at its target."""
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.CLOSE, 40)
-    action.apply_measurement(0.0, 0, -75)
-    action.start_move(0.0, 100, 75)
-    await action.sync()
+    cover_of(action).model.apply_measurement(0.0, 0, -75)
+    cover_of(action).model.start_move(0.0, 100, 0.0, 40.0, 75)
+    await cover_of(action).sync()
 
     restarted = await new_action(make_control, tmp_path)
 
-    assert restarted.model.percentage_int == 100
-    assert restarted.model.rotation == 75
+    assert cover_of(restarted).model.percentage_int == 100
+    assert cover_of(restarted).model.rotation == 75
     assert restarted.settings.travel_time_close == 40
 
 
@@ -239,12 +245,12 @@ async def test_start_move_uses_stored_travel_times(
     """The drive duration follows the stored time of the direction."""
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.CLOSE, 50)
-    action.apply_measurement(0.0, 0, -75)
+    cover_of(action).model.apply_measurement(0.0, 0, -75)
 
-    delay = action.start_move(10.0, 100)
+    delay = await cover_of(action).move(100)
 
     assert delay == 52.0
-    assert action.model.is_closing
+    assert cover_of(action).model.is_closing
 
 
 async def test_state_is_written_only_on_change(
@@ -256,10 +262,10 @@ async def test_state_is_written_only_on_change(
     action = await new_action(make_control, tmp_path)
     writes = count_writes(monkeypatch)
 
-    await action.sync()
-    action.apply_measurement(0.0, 10, 10)
-    await action.sync()
-    await action.sync()
+    await cover_of(action).sync()
+    cover_of(action).model.apply_measurement(0.0, 10, 10)
+    await cover_of(action).sync()
+    await cover_of(action).sync()
 
     assert writes == [DEST_STATE]
 
@@ -275,8 +281,8 @@ async def test_destination_sync_writes_each_file_once(
     dest = control.dests[DEST_ID]
     writes = count_writes(monkeypatch)
 
-    dest.actions[ACTION_ID].apply_measurement(0.0, 10, None)
-    dest.actions[SECOND_ACTION_ID].apply_measurement(0.0, 20, None)
+    dest.covers[ACTION_ID].model.apply_measurement(0.0, 10, None)
+    dest.covers[SECOND_ACTION_ID].model.apply_measurement(0.0, 20, None)
     await dest.sync()
 
     assert writes == [DEST_STATE]
@@ -391,8 +397,8 @@ async def test_removed_settings_keep_the_state_file(
     """Only the file without entries is removed, the other one stays."""
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.OPEN, 30)
-    action.apply_measurement(0.0, 70, None)
-    await action.sync()
+    cover_of(action).model.apply_measurement(0.0, 70, None)
+    await cover_of(action).sync()
 
     await action.set_travel_time(TravelDirection.OPEN, 0)
 
@@ -465,9 +471,10 @@ async def test_diag_contains_settings_and_model(
     """Diagnostics show settings and the displayed state with its origin."""
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.OPEN, 30)
-    action.apply_measurement(0.0, 60, 0)
+    cover_of(action).model.apply_measurement(0.0, 60, 0)
 
     diag = action.diag()
+    covers = action._dest.diag()["covers"]
 
     assert diag["settings"] == {
         "travel_time_open": 30.0,
@@ -475,8 +482,9 @@ async def test_diag_contains_settings_and_model(
         "turn_time_open": 1.6,
         "turn_time_close": 1.6,
     }
-    assert diag["model"]["percentage"] == 60
-    assert diag["model"]["source"] == "measured"
+    assert covers[ACTION_ID]["percentage"] == 60
+    assert covers[ACTION_ID]["source"] == "measured"
+    assert covers[SECOND_ACTION_ID]["source"] is None
 
 
 async def test_file_that_is_no_text_falls_back_to_defaults(
@@ -510,8 +518,8 @@ async def test_invalid_stored_state_is_ignored(
 
     action = await new_action(make_control, tmp_path)
 
-    assert action.model.percentage is None
-    assert action.model.rotation is None
+    assert cover_of(action).model.percentage is None
+    assert cover_of(action).model.rotation is None
 
 
 async def test_failed_write_is_tried_again_with_the_next_sync(

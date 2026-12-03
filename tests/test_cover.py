@@ -987,3 +987,21 @@ async def test_turn_at_the_drive_target_counts_as_running_drive(
     await cover.set_rotation(30)
 
     assert commands(gateway)[-1] == expected
+
+
+async def test_every_drive_has_its_cover_from_the_start(
+    control: WebControlPro,
+) -> None:
+    """The covers exist for all drives, read-only and by drive action id."""
+    dest = control.dests[AWNING_DEST_ID]
+
+    assert set(dest.covers) == {AWNING_ID, VALANCE_ID}
+    assert dest.covers[VALANCE_ID] is dest.cover(ACTION_DESC.ValanceDrive)
+    with pytest.raises(TypeError):
+        dest.covers[AWNING_STOP_ID] = dest.covers[AWNING_ID]  # type: ignore[index]
+
+
+async def test_action_that_is_no_drive_has_no_cover(control: WebControlPro) -> None:
+    """A stop or a rotation action moves no cover of its own."""
+    with pytest.raises(NotImplementedError, match="is no drive"):
+        control.dests[AWNING_DEST_ID].cover(ACTION_DESC.ManualCommand)

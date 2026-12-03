@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 
 from .action import Action
 from .const import WMS_WebControl_pro_API_responseType
-from .travel import valid_rotation
+from .travel import TravelSettings, valid_rotation
 
 if TYPE_CHECKING:
     from .destination import Destination
 
 ROTATION = "rotation"
+# Seconds until the status should be requested after a rotation.
+SETTLE_AFTER_ROTATION = TravelSettings().settle_rotation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +64,7 @@ class SlatRotation:
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
             self._rotation._assume({ROTATION: value})
-            delay = self._rotation.model.settings.settle_rotation
-            _LOGGER.debug("%s: turn to %s, poll in %.1f s", self, value, delay)
-            return delay
+            _LOGGER.debug(
+                "%s: turn to %s, poll in %.1f s", self, value, SETTLE_AFTER_ROTATION
+            )
+            return SETTLE_AFTER_ROTATION

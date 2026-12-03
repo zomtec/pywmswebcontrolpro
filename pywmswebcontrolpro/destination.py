@@ -83,7 +83,13 @@ class Destination:
         # Counts the commands, a status requested before one is not taken over.
         self._commands = 0
         self._follow_ups = 0
-        self._covers: dict[int, Cover] = {}
+        # Every drive has a cover from the start, so its model is restored and
+        # takes every status over.
+        self._covers = {
+            action.id: self._new_cover(action)
+            for action in self._actions.values()
+            if action.actionDescription in _DRIVES
+        }
         self._light: Light | None = None
         self._load: Load | None = None
         self._slat_rotation: SlatRotation | None = None
@@ -157,6 +163,11 @@ class Destination:
         return MappingProxyType(self._status)
 
     @property
+    def covers(self) -> Mapping[int, Cover]:
+        """Return the covers of the destination by the id of their drive action."""
+        return MappingProxyType(self._covers)
+
+    @property
     def stats(self) -> RefreshStats:
         """Return a snapshot of the refresh counters of this destination."""
         return self._stats.snapshot()
@@ -167,6 +178,8 @@ class Destination:
         """Store changes of all actions with one write for each file."""
         for action in self._actions.values():
             action._publish()
+        for cover in self._covers.values():
+            cover._publish()
         await self._control._store.flush()
 
     async def refresh(
@@ -230,12 +243,9 @@ class Destination:
         for action_id, value in values.items():
             self._actions[action_id]._update_params(value)
         measurements: dict[int, Measurement] = {}
-        for action in self._actions.values():
-            if action.actionDescription not in _DRIVES:
-                continue
-            cover = self.cover(action.actionDescription)
+        for drive_id, cover in self._covers.items():
             if (measurement := cover._take_over(values)) is not None:
-                measurements[action.id] = measurement
+                measurements[drive_id] = measurement
         return measurements
 
     def _follow_up(self, measurements: dict[int, Measurement]) -> float | None:
@@ -379,21 +389,24 @@ class Destination:
     ) -> Cover:
         """Return the commands of the cover moved by the matching drive action.
 
-        A slat drive gets the rotation of the destination as well. Raises
-        NotImplementedError if the destination has no such drive.
+        A slat drive has the rotation of the destination as well. Raises
+        NotImplementedError if the destination has no such drive or the
+        action is no drive.
         """
         drive = self.action(actionDescription)
         if (cover := self._covers.get(drive.id)) is None:
-            rotation = None
-            if (
-                actionDescription is WMS_WebControl_pro_API_actionDescription.SlatDrive
-                and self.hasAction(WMS_WebControl_pro_API_actionDescription.SlatRotate)
-            ):
-                rotation = self.action(
-                    WMS_WebControl_pro_API_actionDescription.SlatRotate
-                )
-            cover = self._covers[drive.id] = Cover(self, drive, rotation)
+            raise NotImplementedError(f"{drive} of {self} ({self._id}) is no drive")
         return cover
+
+    def _new_cover(self, drive: Action) -> Cover:
+        rotation = None
+        if (
+            drive.actionDescription
+            is WMS_WebControl_pro_API_actionDescription.SlatDrive
+            and self.hasAction(WMS_WebControl_pro_API_actionDescription.SlatRotate)
+        ):
+            rotation = self.action(WMS_WebControl_pro_API_actionDescription.SlatRotate)
+        return Cover(self, drive, rotation)
 
     def light(self) -> Light:
         """Return the commands of the light of the destination.
@@ -456,6 +469,7 @@ class Destination:
             "name": self.name,
             "room": {self.room.id: self.room.name} if self.room else None,
             "actions": {k: v.diag() for k, v in self._actions.items()},
+            "covers": {k: v.diag() for k, v in self._covers.items()},
             "animationType": self.animationType.name,
             "drivingCause": self.drivingCause.name,
             "available": self.available,

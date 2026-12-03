@@ -1,4 +1,4 @@
-"""An action of a destination with its stored settings and movement model."""
+"""An action of a destination with its stored settings."""
 
 import math
 from collections.abc import Mapping
@@ -18,7 +18,6 @@ from .settings import (
     RotationLimits,
     TravelDirection,
 )
-from .travel import CoverModel, Measurement, valid_percentage, valid_rotation
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -77,8 +76,6 @@ class Action:
             workaround=self._actionType is WMS_WebControl_pro_API_actionType.Rotation,
         )
         self._settings = ActionSettings.from_dict(stored.get("settings"))
-        self.model = CoverModel()
-        self._restore_model(self._store.state(dest.id, self._id))
 
     def __str__(self) -> str:
         return self.actionDescription.name
@@ -146,14 +143,6 @@ class Action:
         """Take over the values of an accepted command until a status tells others."""
         self._params.update(values)
 
-    def _restore_model(self, state: dict[str, Any]) -> None:
-        self.model.restore(
-            valid_percentage(state.get("percentage")),
-            valid_rotation(state.get("rotation")),
-            valid_percentage(state.get("target_percentage")),
-            valid_rotation(state.get("target_rotation")),
-        )
-
     def _publish(self) -> None:
         """Hand the data that differs from the defaults to the store."""
         settings: dict[str, Any] = {}
@@ -162,11 +151,6 @@ class Action:
         if changed := self._settings.changed():
             settings["settings"] = changed
         self._store.set_settings(self._dest.id, self._id, settings)
-        self._store.set_state(
-            self._dest.id,
-            self._id,
-            {k: v for k, v in self.model.snapshot().items() if v is not None},
-        )
 
     # --- Public methods ---
 
@@ -239,41 +223,11 @@ class Action:
         """
         return self._limits.closed_rotations
 
-    def start_move(
-        self,
-        now: float,
-        target: float,
-        rotation: int | None = None,
-        *,
-        rotation_range: tuple[float, float] | None = None,
-        turn_times: tuple[float, float] = (0.0, 0.0),
-    ) -> float:
-        """Handle an accepted drive command to a percentage with the stored travel times.
-
-        See CoverModel.start_move. Returns the delay in seconds until the
-        settle poll.
-        """
-        return self.model.start_move(
-            now,
-            target,
-            self._settings.travel_time(TravelDirection.OPEN),
-            self._settings.travel_time(TravelDirection.CLOSE),
-            rotation,
-            rotation_range=rotation_range,
-            turn_times=turn_times,
-        )
-
-    def apply_measurement(
-        self, now: float, percentage: float | None, rotation: int | None
-    ) -> Measurement:
-        """Take over a measured percentage or rotation unless a drive is running."""
-        return self.model.apply_measurement(now, percentage, rotation)
-
     async def sync(self) -> None:
-        """Store changes of overwrites, settings and state.
+        """Store changes of overwrites and settings.
 
-        Call this after commands and measurements. Destination.refresh does it
-        after a status that it took over.
+        The setters of this action do it themselves, Destination.refresh does
+        it after a status that it took over.
         """
         self._publish()
         await self._store.flush()
@@ -314,8 +268,4 @@ class Action:
             "overwrites": dict(self._limits.overwrites),
             "defaults": dict(self._limits.default),
             "settings": asdict(self._settings),
-            "model": {
-                **self.model.snapshot(),
-                "source": self.model.source.value if self.model.source else None,
-            },
         }
