@@ -45,7 +45,7 @@ class SlatRotation:
     @property
     def rotation(self) -> int | None:
         """Return the rotation in degrees, None while it is unknown."""
-        return valid_rotation(self._rotation._params.get(ROTATION))
+        return valid_rotation(self._rotation.values.get(ROTATION))
 
     async def set_rotation(self, rotation: float) -> float:
         """Turn the slats to a rotation in degrees, rounded to whole degrees.

@@ -177,7 +177,7 @@ async def test_status_that_is_not_understood_counts_as_error(
     outcome = await dest.refresh()
 
     assert outcome.result is result
-    assert dest.actions[ACTION_ID]["percentage"] == 30
+    assert dest.actions[ACTION_ID].values["percentage"] == 30
     assert dest.status == status_ok(30)
 
 
@@ -324,3 +324,40 @@ async def test_ids_as_text_are_taken_as_numbers(
     assert not changes.removed
     assert dest.room == control.rooms[ROOM_ID]
     assert control.rooms[ROOM_ID].scenes == {SCENE_ID: control.scenes[SCENE_ID]}
+
+
+async def test_action_values_and_config_are_read_only(
+    make_control: ControlFactory, gateway: FakeGateway
+) -> None:
+    """An action shows the configuration and the last status, it cannot change them."""
+    gateway.config = copy.deepcopy(CONFIG)
+    gateway.config["destinations"][0]["actions"][0] |= {"minValue": 0, "maxValue": 100}
+    control = make_control()
+    await control.refresh()
+    dest = control.dests[DEST_ID]
+    gateway.status_answers = [status_ok(30)]
+    await dest.refresh()
+    action = dest.actions[ACTION_ID]
+
+    assert action.config == {"minValue": 0, "maxValue": 100}
+    assert action.values == {"percentage": 30}
+    with pytest.raises(TypeError):
+        action.values["percentage"] = 50  # type: ignore[index]
+    with pytest.raises(TypeError):
+        action.config["minValue"] = 5  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    "access",
+    [
+        lambda action: action.minValue,
+        lambda action: action.wms__minValue,
+        lambda action: action["percentage"],
+    ],
+)
+async def test_action_has_no_untyped_access(
+    dest: Destination, access: Callable[[Any], Any]
+) -> None:
+    """Values and configuration are read through config and values only."""
+    with pytest.raises((AttributeError, TypeError)):
+        access(dest.actions[ACTION_ID])

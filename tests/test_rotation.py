@@ -116,7 +116,7 @@ async def test_drive_action_has_no_rotation_default(
 
     drive = control.dests[SLAT_DEST_ID].actions[0]
 
-    assert (drive.minValue, drive.maxValue) == (0, 100)
+    assert drive.rotation_range == (0, 100)
 
 
 @pytest.mark.parametrize(

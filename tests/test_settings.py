@@ -370,9 +370,7 @@ async def test_overwrite_change_is_saved_with_settings(
     action = await new_action(make_control, tmp_path)
     await action.set_travel_time(TravelDirection.OPEN, 30)
 
-    action._attrs["minValue"] = 0
-    action["minValue"] = -75
-    await action.sync()
+    await action.set_rotation_range(minimum=-75)
 
     assert stored_settings(tmp_path)[ACTION] == {
         "overwrites": {"minValue": -75},
@@ -385,12 +383,9 @@ async def test_destination_without_data_has_no_file(
 ) -> None:
     """Removing the last entry removes the file and the empty directory."""
     action = await new_action(make_control, tmp_path)
-    action._attrs["minValue"] = 0
-    action["minValue"] = -75
-    await action.sync()
+    await action.set_rotation_range(minimum=-75)
 
-    del action["minValue"]
-    await action.sync()
+    await action.reset_rotation_range()
 
     assert is_empty(tmp_path)
 
