@@ -12,6 +12,11 @@ from .travel import TravelSettings, valid_rotation
 if TYPE_CHECKING:
     from .destination import Destination
 
+__all__ = [
+    "SETTLE_AFTER_ROTATION",
+    "SlatRotation",
+]
+
 ROTATION = "rotation"
 # Seconds until the status should be requested after a rotation.
 SETTLE_AFTER_ROTATION = TravelSettings().settle_rotation

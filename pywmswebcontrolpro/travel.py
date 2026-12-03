@@ -13,6 +13,19 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 
+__all__ = [
+    "CoverModel",
+    "Measurement",
+    "PositionSource",
+    "TravelSettings",
+    "clamp_percent",
+    "closed_rotations",
+    "open_rotation",
+    "turn_duration",
+    "valid_percentage",
+    "valid_rotation",
+]
+
 
 class PositionSource(StrEnum):
     """Origin of the displayed percentage."""

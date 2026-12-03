@@ -7,6 +7,10 @@ if TYPE_CHECKING:
     from .scene import Scene
     from .webcontrol import WebControlPro
 
+__all__ = [
+    "Room",
+]
+
 
 class Room:
     """A room that groups destinations and scenes."""

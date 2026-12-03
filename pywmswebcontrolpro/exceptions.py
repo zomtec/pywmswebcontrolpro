@@ -2,6 +2,13 @@
 
 from typing import Any
 
+__all__ = [
+    "WebControlProCommandError",
+    "WebControlProConnectionError",
+    "WebControlProError",
+    "WebControlProResponseError",
+]
+
 
 class WebControlProError(Exception):
     """Base of all errors of this library."""

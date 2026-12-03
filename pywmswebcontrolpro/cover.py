@@ -36,6 +36,12 @@ from .travel import (
 if TYPE_CHECKING:
     from .destination import Destination
 
+__all__ = [
+    "COMBINE_WINDOW",
+    "STOP_REPEAT_WINDOW",
+    "Cover",
+]
+
 # A command counts as running while the model drives the cover or turns the
 # slats and this long after, or this long after the hub accepted it when the
 # model has no travel or turn time. Meanwhile a rotation is sent together with

@@ -20,8 +20,7 @@ import asyncio
 
 from aiohttp import ClientSession
 
-from pywmswebcontrolpro.const import WMS_WebControl_pro_API_actionDescription
-from pywmswebcontrolpro.webcontrol import WebControlPro
+from pywmswebcontrolpro import WMS_WebControl_pro_API_actionDescription, WebControlPro
 
 
 async def main() -> None:
@@ -50,6 +49,34 @@ asyncio.run(main())
 ```
 
 `WebControlPro.diag()` returns everything the client knows, for example for a bug report.
+
+## Public API and stability
+
+The package exports what an application needs, `from pywmswebcontrolpro import ...`:
+
+- The client and the configuration: `WebControlPro`, `ConfigChanges`, `Destination`,
+  `Room`, `Scene`, `Action` and the enumerations of the hub
+  (`WMS_WebControl_pro_API_actionDescription`, `..._actionType`, `..._animationType`,
+  `..._drivingCause`).
+- The facades that send commands and keep the state of a device: `Cover` (with its
+  `CoverModel`), `Light`, `Load` and `SlatRotation`.
+- Results and settings: `RefreshOutcome`, `RefreshResult`, `RefreshCause`,
+  `RefreshStats`, `Measurement`, `PositionSource`, `TravelSettings`, `ActionSettings`,
+  `TravelDirection` and `RotationLimits`.
+- The errors (`WebControlProError` and its subclasses) and the helpers for the values of
+  the hub: `clamp_percent`, `valid_percentage`, `valid_rotation`, `open_rotation` and
+  `closed_rotations`.
+
+Every module lists its public names in `__all__`, for example the constants of the
+delays (`FOLLOW_UP_DELAY`, `COMBINE_WINDOW`). Everything else, above all names with a
+leading underscore, is internal and may change at any time. An application reads the
+state through the facades and their properties, `Action.values` and `Action.config` are
+read-only. `Action.prep()` and calling an action send a raw command that no facade
+covers; the facades do not know about it.
+
+Until version 1.0 the API may change with a minor version (0.x.0), never with a patch
+version (0.x.y). Every change that can break an application is listed under "Breaking
+changes" in `CHANGELOG.md`.
 
 ## Status refresh
 

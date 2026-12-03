@@ -23,6 +23,11 @@ if TYPE_CHECKING:
     from .destination import Destination
     from .webcontrol import WebControlPro
 
+__all__ = [
+    "Action",
+    "ActionList",
+]
+
 
 class ActionList(list[dict[str, Any]]):
     """Actions that are sent to the gateway with one request."""

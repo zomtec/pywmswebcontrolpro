@@ -24,6 +24,8 @@ Breaking changes:
   action id. `Destination.cover()` raises `NotImplementedError` for an action that is no
   drive. In the diagnostics the model is under `covers` of the destination instead of
   `model` of the action.
+- `ActionSettings` and `TravelDirection` moved from `pywmswebcontrolpro.store` to the
+  new module `pywmswebcontrolpro.settings`, the import from `store` is gone.
 - `Action` has no untyped access any more: `action.<name>` for a field of the
   configuration (`__getattr__`, also with the prefix `wms__`) and `action["<name>"]`
   (`__getitem__`, `__setitem__`, `__delitem__`) are gone. `Action.config` returns the
@@ -32,14 +34,12 @@ Breaking changes:
   (`Cover`, `Light`, `Load`, `SlatRotation`), rotation limits with
   `Action.set_rotation_range()` and `Action.reset_rotation_range()`.
 
-Deprecated:
-
-- `ActionSettings` and `TravelDirection` moved from `pywmswebcontrolpro.store` to the
-  new module `pywmswebcontrolpro.settings`. The import from `store` still works with a
-  `DeprecationWarning` and is removed in 0.12.0.
-
 Added:
 
+- The package exports its public API (`from pywmswebcontrolpro import WebControlPro,
+  Cover, ...`), every module lists its public names in `__all__`, and the README has a
+  section "Public API and stability": until 1.0 the API changes only with a minor
+  version and every such change is listed under "Breaking changes".
 - `RotationLimits` (`pywmswebcontrolpro.settings`) holds the rotation limits of an
   action: reported by the hub, the default of the workaround for the firmware bug, and
   the overwrites, set or learned. `Action` uses it for `rotation_range`,

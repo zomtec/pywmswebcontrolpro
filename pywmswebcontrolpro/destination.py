@@ -33,6 +33,13 @@ from .travel import Measurement
 if TYPE_CHECKING:
     from .webcontrol import WebControlPro
 
+__all__ = [
+    "DEFAULT_REFRESH_RETRIES",
+    "FOLLOW_UP_DELAY",
+    "MAX_FOLLOW_UPS",
+    "Destination",
+]
+
 # A busy radio channel is not asked again, every request adds radio traffic.
 DEFAULT_REFRESH_RETRIES = 0
 

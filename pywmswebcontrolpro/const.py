@@ -3,6 +3,22 @@
 from enum import IntEnum
 from typing import Self
 
+__all__ = [
+    "WMS_WebControl_pro_API_actionDescription",
+    "WMS_WebControl_pro_API_actionType",
+    "WMS_WebControl_pro_API_animationType",
+    "WMS_WebControl_pro_API_command_action",
+    "WMS_WebControl_pro_API_command_getConfiguration",
+    "WMS_WebControl_pro_API_command_getStatus",
+    "WMS_WebControl_pro_API_command_ping",
+    "WMS_WebControl_pro_API_command_sceneActions",
+    "WMS_WebControl_pro_API_drivingCause",
+    "WMS_WebControl_pro_API_protocolVersion",
+    "WMS_WebControl_pro_API_responseType",
+    "WMS_WebControl_pro_API_sceneActionType",
+    "WMS_WebControl_pro_API_source",
+]
+
 WMS_WebControl_pro_API_protocolVersion = "1.0"
 WMS_WebControl_pro_API_source = 2
 
