@@ -24,7 +24,7 @@ from .const import (
     WMS_WebControl_pro_API_actionType,
     WMS_WebControl_pro_API_responseType,
 )
-from .store import TravelDirection
+from .settings import TravelDirection
 from .travel import CoverModel, Measurement, valid_percentage, valid_rotation
 
 if TYPE_CHECKING:

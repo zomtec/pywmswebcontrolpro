@@ -5,17 +5,17 @@ import contextlib
 import copy
 import json
 import logging
-import math
 import os
 import tempfile
+import warnings
 from collections.abc import Iterable
-from dataclasses import dataclass, fields
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import aiofiles
 from aiofiles.os import path as aio_path
+
+from . import settings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,71 +26,17 @@ STATE_FILE = "state.json"
 type _Entries = dict[str, dict[str, Any]]
 
 
-class TravelDirection(StrEnum):
-    """Direction of a full drive of a cover."""
-
-    OPEN = "open"
-    CLOSE = "close"
-
-
-DEFAULT_TURN_TIME = 1.6
-
-
-@dataclass(frozen=True)
-class ActionSettings:
-    """Settings of an action that the user can change.
-
-    A drive action has the travel times of a full drive, 0 means unknown and
-    the target of a drive is then taken over at once. A rotation action has
-    the turn times of the slats over the whole rotation range, 0 turns them at
-    once. Like the hub, a turn to the minimum rotation, the direction of
-    opening, and a turn to the maximum have a time each.
-    """
-
-    travel_time_open: float = 0.0
-    travel_time_close: float = 0.0
-    turn_time_open: float = DEFAULT_TURN_TIME
-    turn_time_close: float = DEFAULT_TURN_TIME
-
-    def travel_time(self, direction: TravelDirection) -> float:
-        """Return the travel time of a full drive in seconds."""
-        if direction is TravelDirection.OPEN:
-            return self.travel_time_open
-        return self.travel_time_close
-
-    def turn_time(self, direction: TravelDirection) -> float:
-        """Return the time of a turn over the whole rotation range in seconds."""
-        if direction is TravelDirection.OPEN:
-            return self.turn_time_open
-        return self.turn_time_close
-
-    def changed(self) -> dict[str, float]:
-        """Return the settings that differ from the defaults."""
-        default = type(self)()
-        return {
-            f.name: getattr(self, f.name)
-            for f in fields(self)
-            if getattr(self, f.name) != getattr(default, f.name)
-        }
-
-    @classmethod
-    def from_dict(cls, data: Any) -> ActionSettings:
-        """Build settings from stored data, a missing or invalid value is the default."""
-        default = cls()
-        if not isinstance(data, dict):
-            return default
-        return cls(
-            **{
-                f.name: _valid_seconds(data.get(f.name), getattr(default, f.name))
-                for f in fields(cls)
-            }
+def __getattr__(name: str) -> Any:
+    """Keep the settings importable from here for one more minor version."""
+    if name in ("ActionSettings", "TravelDirection"):
+        warnings.warn(
+            f"Import {name} from pywmswebcontrolpro.settings, the import from "
+            "pywmswebcontrolpro.store is removed in 0.12.0",
+            DeprecationWarning,
+            stacklevel=2,
         )
-
-
-def _valid_seconds(value: Any, default: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return default
-    return float(value) if 0 <= value < math.inf else default
+        return getattr(settings, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _valid_entries(path: Path, data: Any) -> _Entries:

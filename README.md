@@ -160,8 +160,9 @@ differs from the defaults:
 A file without entries is removed, and with the last file the directory of the
 destination.
 
-The store of the client (`pywmswebcontrolpro/store.py`) is the only place that reads
-and writes the files. It reads the files of a destination once, when
+The settings themselves (`ActionSettings`, `TravelDirection` and `RotationLimits`) are in
+`pywmswebcontrolpro/settings.py`. The store of the client (`pywmswebcontrolpro/store.py`)
+only reads and writes the files and is the only place that does. It reads the files of a destination once, when
 `WebControlPro.refresh()` creates it, an action has its stored data from then on.
 Writes are serialized and replace a file atomically, changes that arrive during a write
 are stored together with the next one. A drive only writes the `state.json` of its
@@ -190,14 +191,16 @@ from -75 to 75, so a scale calculated from the reported limits is wrong: closed 
 (rotation 75) would be shown as 21 % open. Warema knows the bug, a fixed firmware has
 not been announced.
 
-The library works around it in `pywmswebcontrolpro/action.py`:
+The library works around it in `RotationLimits` (`pywmswebcontrolpro/settings.py`),
+which `Action` uses for its limits:
 
 - While the hub reports exactly -127 and 127 for a rotation action, `Action.rotation_range`
   is -75 to 75. `Action.reported_rotation_range` returns the limits of the hub.
 - A rotation that is measured beyond the range in use widens it. The limits of the hub
   themselves (-127 and 127) are never learned.
-- `Action.set_rotation_range` overwrites the limits, `Action.reset_rotation_range`
-  returns to the default. Both are stored in `settings.json`.
+- `Action.set_rotation_range` overwrites the limits (finite numbers only, else
+  `ValueError`), `Action.reset_rotation_range` returns to the default. Both are stored
+  in `settings.json`.
 - A learned limit is stored as an overwrite too, so learned and set limits cannot be
   told apart. `Action.reset_rotation_range` removes both.
 
