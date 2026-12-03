@@ -277,3 +277,20 @@ async def test_switch_waits_for_a_running_command_of_the_destination(
     await task
 
     assert light.is_on is True
+
+
+async def test_status_requested_during_a_switch_command_is_not_taken_over(
+    light: Light, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    """The light is on although the status that was asked before says off."""
+    gateway.status_delay = gateway.command_delay = 0.01
+    gateway.status_answers.append(
+        status(LIGHT_DEST_ID, (SWITCH_ID, {"onOffState": False}))
+    )
+
+    outcome, _ = await asyncio.gather(
+        control.dests[LIGHT_DEST_ID].refresh(), light.turn_on()
+    )
+
+    assert outcome.outdated
+    assert light.is_on is True

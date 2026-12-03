@@ -249,3 +249,34 @@ async def test_rejected_identify_raises(
 
     with pytest.raises(WebControlProCommandError):
         await control.dests[SLATS_DEST_ID].identify()
+
+
+@pytest.mark.parametrize("command_name", ["set_rotation", "identify"])
+async def test_status_requested_during_a_command_is_not_taken_over(
+    control: WebControlPro, gateway: FakeGateway, command_name: str
+) -> None:
+    dest = control.dests[SLATS_DEST_ID]
+    gateway.status_delay = gateway.command_delay = 0.01
+    gateway.status_answers.append(
+        {
+            "details": [
+                {
+                    "destinationId": SLATS_DEST_ID,
+                    "data": {
+                        "productData": [
+                            {"actionId": ROTATION_ID, "value": {"rotation": -40}}
+                        ]
+                    },
+                }
+            ]
+        }
+    )
+    commands_of = {
+        "set_rotation": lambda: dest.slat_rotation().set_rotation(20),
+        "identify": dest.identify,
+    }
+
+    outcome, _ = await asyncio.gather(dest.refresh(), commands_of[command_name]())
+
+    assert outcome.outdated
+    assert dest.slat_rotation().rotation != -40

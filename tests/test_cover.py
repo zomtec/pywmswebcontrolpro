@@ -12,9 +12,11 @@ from pywmswebcontrolpro.const import (
     WMS_WebControl_pro_API_actionType,
 )
 from pywmswebcontrolpro.cover import Cover
+from pywmswebcontrolpro.destination import FOLLOW_UP_DELAY
 from pywmswebcontrolpro.exceptions import WebControlProCommandError
-from pywmswebcontrolpro.refresh import ERROR_RADIO_BUSY
+from pywmswebcontrolpro.refresh import ERROR_RADIO_BUSY, RefreshResult
 from pywmswebcontrolpro.store import TravelDirection
+from pywmswebcontrolpro.travel import Measurement
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import DEST_ID, STATUS_BUSY, FakeGateway, stored_state
@@ -188,6 +190,34 @@ def awning_drive(action_id: int, percentage: int) -> dict[str, Any]:
         "actionId": action_id,
         "parameters": {"percentage": percentage},
     }
+
+
+def status(dest_id: int, **values: dict[str, Any]) -> dict[str, Any]:
+    """Return a status answer with values by action id, written as a_<id>."""
+    return {
+        "details": [
+            {
+                "destinationId": dest_id,
+                "data": {
+                    "productData": [
+                        {"actionId": int(key.removeprefix("a_")), "value": value}
+                        for key, value in values.items()
+                    ]
+                },
+            }
+        ]
+    }
+
+
+def slat_status(percentage: int, rotation: int) -> dict[str, Any]:
+    """Return a status answer of the slat drive."""
+    return status(
+        SLAT_DEST_ID,
+        **{
+            f"a_{DRIVE_ID}": {"percentage": percentage},
+            f"a_{ROTATE_ID}": {"rotation": rotation},
+        },
+    )
 
 
 def commands(gateway: FakeGateway) -> list[list[dict[str, Any]]]:
@@ -681,3 +711,150 @@ async def test_stop_of_the_awning_soon_after_the_valance_stop_is_not_sent_again(
         [awning_drive(VALANCE_ID, 100)],
         [stop | {"parameters": {}}],
     ]
+
+
+async def test_refresh_takes_the_measurement_over(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway, tmp_path: Path
+) -> None:
+    gateway.status_answers.append(slat_status(42, 15))
+
+    outcome = await control.dests[SLAT_DEST_ID].refresh()
+
+    assert outcome.measurements == {DRIVE_ID: Measurement(True, True)}
+    assert outcome.follow_up == FOLLOW_UP_DELAY
+    assert (cover.model.percentage_int, cover.model.rotation) == (42, 15)
+    assert stored_state(tmp_path, SLAT_DEST_ID) == {
+        str(DRIVE_ID): {"percentage": 42, "rotation": 15}
+    }
+
+
+async def test_refresh_takes_the_measurement_over_without_a_cover(
+    control: WebControlPro, gateway: FakeGateway, tmp_path: Path
+) -> None:
+    """The model and the file are current although no cover was asked for."""
+    gateway.status_answers.append(status(DEST_ID, a_1={"percentage": 30}))
+
+    outcome = await control.dests[DEST_ID].refresh()
+
+    assert outcome.measurements == {1: Measurement(True, False)}
+    assert outcome.follow_up is None
+    assert stored_state(tmp_path, DEST_ID) == {"1": {"percentage": 30}}
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {f"a_{DRIVE_ID}": {"percentage": "unknown"}},
+        {f"a_{DRIVE_ID}": {}},
+        {f"a_{STOP_ID}": {}},
+    ],
+)
+async def test_status_without_a_valid_value_has_no_measurement(
+    cover: Cover,
+    control: WebControlPro,
+    gateway: FakeGateway,
+    values: dict[str, Any],
+) -> None:
+    gateway.status_answers.append(status(SLAT_DEST_ID, **values))
+
+    outcome = await control.dests[SLAT_DEST_ID].refresh()
+
+    assert outcome.result is RefreshResult.OK
+    assert outcome.measurements == {}
+    assert outcome.follow_up is None
+    assert cover.model.percentage_int == 100
+
+
+async def test_measurement_during_a_drive_is_ignored(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway, clock: Clock
+) -> None:
+    await cover.move(40)
+    clock.at(10)
+    gateway.status_answers.append(slat_status(80, 0))
+
+    outcome = await control.dests[SLAT_DEST_ID].refresh()
+
+    assert outcome.measurements == {DRIVE_ID: Measurement(False, False)}
+    assert outcome.follow_up is None
+    assert cover.model.drive_target == 40
+
+
+async def test_deviation_is_asked_again_a_few_times(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    """A cover that keeps moving is asked again three times, then the series ends."""
+    dest = control.dests[SLAT_DEST_ID]
+    gateway.status_answers = [slat_status(p, 75) for p in (90, 80, 70, 60, 50, 50)]
+
+    follow_ups = [(await dest.refresh()).follow_up for _ in range(6)]
+
+    delay = FOLLOW_UP_DELAY
+    assert follow_ups == [delay, delay, delay, None, delay, None]
+
+
+@pytest.mark.parametrize("between", [STATUS_BUSY, slat_status(70, 75)])
+async def test_failed_or_matching_status_ends_the_follow_ups(
+    cover: Cover,
+    control: WebControlPro,
+    gateway: FakeGateway,
+    between: dict[str, Any],
+) -> None:
+    """After three follow-ups the next deviation is asked again, the series restarted."""
+    dest = control.dests[SLAT_DEST_ID]
+    gateway.status_answers = [slat_status(p, 75) for p in (90, 80, 70)]
+    gateway.status_answers += [between, slat_status(60, 75)]
+
+    follow_ups = [(await dest.refresh()).follow_up for _ in range(5)]
+
+    delay = FOLLOW_UP_DELAY
+    assert follow_ups == [delay, delay, delay, None, delay]
+
+
+async def test_command_starts_a_new_series_of_follow_ups(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway, clock: Clock
+) -> None:
+    dest = control.dests[SLAT_DEST_ID]
+    gateway.status_answers = [slat_status(p, 75) for p in (90, 80, 70)]
+    for _ in range(3):
+        await dest.refresh()
+    await cover.stop()
+    gateway.status_answers.append(slat_status(60, 75))
+
+    assert (await dest.refresh()).follow_up == FOLLOW_UP_DELAY
+
+
+async def test_status_requested_during_a_command_is_not_taken_over(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    """The answer can predate the command, the drive model keeps the command."""
+    gateway.status_delay = gateway.command_delay = 0.01
+    gateway.status_answers.append(slat_status(100, 75))
+
+    outcome, _ = await asyncio.gather(
+        control.dests[SLAT_DEST_ID].refresh(), cover.move(40)
+    )
+
+    assert outcome.outdated
+    assert outcome.measurements == {}
+    assert outcome.follow_up is None
+    assert cover.model.drive_target == 40
+    assert cover.drive["percentage"] is None
+
+
+async def test_awning_and_valance_share_the_follow_ups(
+    awning: tuple[Cover, Cover], control: WebControlPro, gateway: FakeGateway
+) -> None:
+    """One status answers for both drives, they are asked again together."""
+    values = {
+        f"a_{AWNING_ID}": {"percentage": 50},
+        f"a_{VALANCE_ID}": {"percentage": 20},
+    }
+    gateway.status_answers = [status(AWNING_DEST_ID, **values)] * 4
+
+    outcomes = [await control.dests[AWNING_DEST_ID].refresh() for _ in range(2)]
+
+    assert outcomes[0].measurements == {
+        AWNING_ID: Measurement(True, True),
+        VALANCE_ID: Measurement(True, True),
+    }
+    assert [o.follow_up for o in outcomes] == [FOLLOW_UP_DELAY, None]

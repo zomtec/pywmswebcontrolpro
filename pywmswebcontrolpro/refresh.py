@@ -2,11 +2,14 @@
 
 import time
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
+
+from .travel import Measurement
 
 # Error code of the hub: the radio channel is occupied and nothing was sent.
 ERROR_RADIO_BUSY = 0x50005
@@ -40,13 +43,26 @@ class StaleChange(StrEnum):
 
 @dataclass(frozen=True)
 class RefreshOutcome:
-    """Result of a refresh and the values the hub delivered for each action.
+    """Result of a refresh and what the destination took over from it.
 
-    The outcome is truthy only if the hub delivered data for the destination.
+    values are the values the hub delivered for each action. measurements
+    holds, by the id of the drive action, how each cover took over its
+    measured percentage and rotation: a cover without a value in the status
+    has no entry. outdated is True when a command of the destination was
+    sent while the status was requested; such a status is not taken over.
+    follow_up is the delay in seconds until the status should be requested
+    again because a cover deviated from its known position, None if no
+    further request is needed. The outcome is truthy only if the hub
+    delivered data for the destination.
     """
 
     result: RefreshResult
     values: dict[int, dict[str, Any]] = field(default_factory=dict)
+    measurements: Mapping[int, Measurement] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    outdated: bool = False
+    follow_up: float | None = None
 
     def __bool__(self) -> bool:
         """Return True if the hub delivered data for the destination."""

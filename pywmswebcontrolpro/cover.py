@@ -25,7 +25,7 @@ from .const import (
     WMS_WebControl_pro_API_responseType,
 )
 from .store import TravelDirection
-from .travel import CoverModel, Measurement
+from .travel import CoverModel, Measurement, valid_percentage, valid_rotation
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -84,9 +84,27 @@ class Cover:
     ) -> Measurement:
         """Take over a measured percentage or rotation unless a drive is running.
 
-        A change is stored at once, so the state after a restart is the
-        measured one even when no command or status request follows.
+        Destination.refresh does this for every status, this is for values
+        that come from elsewhere. A change is stored at once, so the state
+        after a restart is the measured one even when no command or status
+        request follows.
         """
+        result = self._apply(percentage, rotation)
+        await self._drive.sync()
+        return result
+
+    def _take_over(self, values: dict[int, dict[str, Any]]) -> Measurement | None:
+        """Apply the values of a status by action id, None if it has none."""
+        drive = values.get(self._drive.id)
+        percentage = valid_percentage(drive.get("percentage")) if drive else None
+        rotation = None
+        if self._rotation is not None and (turn := values.get(self._rotation.id)):
+            rotation = valid_rotation(turn.get("rotation"))
+        if percentage is None and rotation is None:
+            return None
+        return self._apply(percentage, rotation)
+
+    def _apply(self, percentage: float | None, rotation: int | None) -> Measurement:
         result = self._drive.apply_measurement(monotonic(), percentage, rotation)
         _LOGGER.debug(
             "%s: measured percentage %s, rotation %s, %s, %r",
@@ -96,7 +114,6 @@ class Cover:
             "applied" if result.applied else "ignored",
             self.model,
         )
-        await self._drive.sync()
         return result
 
     async def move(self, percentage: float, rotation: float | None = None) -> float:
@@ -156,6 +173,7 @@ class Cover:
             ):
                 _LOGGER.debug("%s: stop just sent, not sent again", self)
                 return self.model.settings.settle_after_stop
+            self._dest._start_command()
             await action.prep()(
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
@@ -244,6 +262,7 @@ class Cover:
             if cover is not self and (target := cover._running_drive(now)) is not None:
                 _LOGGER.debug("%s: running drive to %s sent again", cover, target)
                 actions += cover.drive.prep(percentage=round(target))
+        self._dest._start_command()
         await actions()
 
     def _running_drive(self, now: float) -> float | None:

@@ -28,12 +28,28 @@ from .refresh import (
 )
 from .room import Room
 from .slat_rotation import SlatRotation
+from .travel import Measurement
 
 if TYPE_CHECKING:
     from .webcontrol import WebControlPro
 
 # A busy radio channel is not asked again, every request adds radio traffic.
 DEFAULT_REFRESH_RETRIES = 0
+
+# A measurement that deviates from the known position means the cover moved
+# without a command of the library or still moves. The status is asked again
+# after this delay until two results match, at most MAX_FOLLOW_UPS times.
+FOLLOW_UP_DELAY = 30.0
+MAX_FOLLOW_UPS = 3
+
+# Drive actions that get a cover, a dimming action is a percentage as well.
+_DRIVES = (
+    WMS_WebControl_pro_API_actionDescription.AwningDrive,
+    WMS_WebControl_pro_API_actionDescription.ValanceDrive,
+    WMS_WebControl_pro_API_actionDescription.SlatDrive,
+    WMS_WebControl_pro_API_actionDescription.RollerShutterBlindDrive,
+    WMS_WebControl_pro_API_actionDescription.WindowDrive,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,6 +80,9 @@ class Destination:
         # The hub runs only the last command of a destination, its commands
         # are sent one after the other.
         self._command_lock = asyncio.Lock()
+        # Counts the commands, a status requested before one is not taken over.
+        self._commands = 0
+        self._follow_ups = 0
         self._covers: dict[int, Cover] = {}
         self._light: Light | None = None
         self._load: Load | None = None
@@ -159,25 +178,78 @@ class Destination:
     ) -> RefreshOutcome:
         """Request the status once and retry up to retries times if radio busy.
 
-        With retries=0 exactly one request is sent. On any failure the
-        previously known values stay unchanged. The outcome is counted in
-        stats instead of being logged for every failure. With raise_on_error
-        a WebControlProError of the request is raised instead of counted.
+        With retries=0 exactly one request is sent. The values are taken over
+        by the actions and the measured percentage and rotation by the
+        movement models of all drives, whether a cover was asked for or not,
+        and stored. A status requested while a command of the destination
+        was sent is not taken over. On any failure the previously known
+        values stay unchanged. The outcome tells how each cover took the
+        measurement over and when to ask again. It is counted in stats
+        instead of being logged for every failure. With raise_on_error a
+        WebControlProError of the request is raised instead of counted.
         cause tells the statistics a regular request from one after a command.
         """
-        await self.sync()
-
+        commands = self._commands
         result, values, duration = await self._request_status(retries, raise_on_error)
+        self._record(result, cause, duration)
+        if result is not RefreshResult.OK:
+            self._follow_ups = 0
+            outcome = RefreshOutcome(result)
+        elif self._commands != commands:
+            outcome = RefreshOutcome(result, values, outdated=True)
+        else:
+            measurements = self._take_over(values)
+            outcome = RefreshOutcome(
+                result,
+                values,
+                MappingProxyType(measurements),
+                follow_up=self._follow_up(measurements),
+            )
         _LOGGER.debug(
-            "Status of %s (%s), %s: %s %s",
+            "Status of %s (%s), %s: %s %s, %s",
             self,
             self._id,
             cause.value,
             result.value,
             values,
+            "outdated"
+            if outcome.outdated
+            else f"follow-up {outcome.follow_up}, {self._follow_ups} in a row",
         )
-        self._record(result, cause, duration)
-        return RefreshOutcome(result, values)
+        await self.sync()
+        return outcome
+
+    def _start_command(self) -> None:
+        """Count a command of a facade, it starts a new series of follow-ups."""
+        self._commands += 1
+        self._follow_ups = 0
+
+    def _take_over(self, values: dict[int, dict[str, Any]]) -> dict[int, Measurement]:
+        """Hand the values to the actions and the drives, by drive action id."""
+        for action_id, value in values.items():
+            self._actions[action_id]._update_params(value)
+        measurements: dict[int, Measurement] = {}
+        for action in self._actions.values():
+            if action.actionDescription not in _DRIVES:
+                continue
+            cover = self.cover(action.actionDescription)
+            if (measurement := cover._take_over(values)) is not None:
+                measurements[action.id] = measurement
+        return measurements
+
+    def _follow_up(self, measurements: dict[int, Measurement]) -> float | None:
+        """Count a deviation of the destination, return the delay to ask again.
+
+        A destination is asked again for all its covers together. A status
+        taken during a calculated drive leaves the count as it is.
+        """
+        applied = [m for m in measurements.values() if m.applied]
+        if any(m.deviation for m in applied) and self._follow_ups < MAX_FOLLOW_UPS:
+            self._follow_ups += 1
+            return FOLLOW_UP_DELAY
+        if applied or not measurements:
+            self._follow_ups = 0
+        return None
 
     async def _request_status(
         self, retries: int, raise_on_error: bool
@@ -236,7 +308,6 @@ class Destination:
             for product in data.get("productData", []):
                 action_id = product["actionId"]
                 if action_id in self._actions and "value" in product:
-                    self._actions[action_id]._update_params(product["value"])
                     values[action_id] = dict(product["value"])
                     continue
 
@@ -374,6 +445,7 @@ class Destination:
         """
         action = self.action(WMS_WebControl_pro_API_actionDescription.Identify)
         async with self._command_lock:
+            self._start_command()
             await action.prep()()
 
     def diag(self) -> dict[str, Any]:
