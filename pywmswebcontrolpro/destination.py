@@ -289,6 +289,8 @@ class Destination:
         """Count a command of a facade, it starts a new series of follow-ups."""
         self._commands += 1
         self._follow_ups = 0
+        # A waiting request is skipped, a refresh after the command sends its own.
+        self._waiting = None
 
     def _take_over(self, values: dict[int, dict[str, Any]]) -> dict[int, Measurement]:
         """Hand the values to the actions and the drives, by drive action id."""
@@ -330,13 +332,15 @@ class Destination:
         duration: float | None = None
         commands = self._commands
 
-        def sending() -> bool:
+        def sending() -> None:
             self._sent(waiting)
-            return self._commands == commands
+
+        def skip() -> bool:
+            return self._commands != commands
 
         for attempt in range(retries + 1):
             try:
-                answer = await self._control._getStatus(self._id, sending)
+                answer = await self._control._getStatus(self._id, sending, skip)
             except WebControlProError:
                 if raise_on_error:
                     raise

@@ -111,9 +111,11 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   taken over; the command returns its own delay for the next request.
 - A request that still waits for the spacing when a command to the destination is sent
   is not sent: its result is `RefreshResult.SKIPPED`, it is not counted in
-  `Destination.stats`, and every `refresh()` that waits for it gets this outcome. Its
-  answer would come while the command moves the cover, so it would be ignored or radio
-  busy. The application requests the status after the command with the delay the
+  `Destination.stats`, and every `refresh()` that joined it before the command gets
+  this outcome. Its answer would come while the command moves the cover, so it would be
+  ignored or radio busy. It is skipped at the end of the wait it is in, without waiting
+  for the spacing after the command. A `refresh()` after the command sends its own
+  request; the application requests the status after the command with the delay the
   command returns. Both rules count the commands of `Cover`, `Light`, `Load`,
   `SlatRotation` and `Destination.identify()`, not a scene, which does not tell its
   destinations.

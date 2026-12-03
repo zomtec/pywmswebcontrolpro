@@ -903,6 +903,26 @@ async def test_status_waiting_while_a_command_is_sent_is_skipped(
     assert cover.drive_target == 40
 
 
+async def test_refresh_after_a_command_sends_its_own_request(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    """A refresh after the command does not join the request that is skipped."""
+    dest = control.dests[SLAT_DEST_ID]
+    gateway.status_answers = [slat_status(100, 75), slat_status(60, 75)]
+    await dest.refresh()
+    control.request_spacing = 0.05
+    waiting = asyncio.create_task(dest.refresh())
+    await asyncio.sleep(0)
+    await cover.move(40)
+
+    outcome = await dest.refresh()
+
+    assert (await waiting).result is RefreshResult.SKIPPED
+    assert outcome.result is RefreshResult.OK
+    assert not outcome.outdated
+    assert gateway.status_requests == 2
+
+
 async def test_awning_and_valance_share_the_follow_ups(
     awning: tuple[Cover, Cover], control: WebControlPro, gateway: FakeGateway
 ) -> None:
