@@ -108,10 +108,14 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   a new series.
 - `RefreshOutcome.outdated` is `True` when a command to the destination was sent after
   the status request went to the hub. The answer may predate the command, so it is not
-  taken over. A request that only waited for the spacing of the requests goes to the hub
-  after the command and is taken over; the command returns its own delay for the next request. This counts the
-  commands of `Cover`, `Light`, `Load`, `SlatRotation` and `Destination.identify()`,
-  not a scene, which does not tell its destinations.
+  taken over; the command returns its own delay for the next request. A request that
+  only waited for the spacing of the requests goes to the hub after the command and is
+  taken over. This counts the commands of `Cover`, `Light`, `Load`, `SlatRotation` and
+  `Destination.identify()`, not a scene, which does not tell its destinations.
+- A `refresh()` while a status request of the same destination still waits for the
+  spacing gets the outcome of that request and sends none of its own: the waiting
+  request goes to the hub after the call, so its answer is as new. A request that is
+  already on its way is not shared, its answer can predate the call.
 
 `WebControlPro(request_spacing=...)` sets the minimum pause between two status requests
 to the hub (default 0.5 seconds).

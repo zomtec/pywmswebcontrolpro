@@ -71,6 +71,10 @@ Added:
 
 Changed:
 
+- A `Destination.refresh()` while a status request of the same destination waits for
+  the request spacing gets the outcome of that request instead of sending its own. A
+  series of commands no longer leaves one status request per command in the queue,
+  each one more radio traffic.
 - The example in `pywmswebcontrolpro/webcontrol.py` (`async_main_test()` and the main
   section) is gone, it used private attributes. The README has an example with the
   public API only.
