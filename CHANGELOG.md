@@ -24,9 +24,17 @@ Added:
 - `Scene.execute()` executes a scene and returns the seconds until the status of every
   destination should be requested (`SETTLE_AFTER_SCENE`, the delay of a drive of unknown
   duration).
+- `Cover.can_stop` tells whether the destination has a stop command. Without one
+  `Cover.stop()` raises `NotImplementedError`, so a user interface can leave the stop
+  out.
 
 Changed:
 
+- The example in `pywmswebcontrolpro/webcontrol.py` (`async_main_test()` and the main
+  section) is gone, it used private attributes. The README has an example with the
+  public API only.
+- `Destination.actions` is a read-only mapping like the other collections of the
+  library, the actions cannot be replaced or removed through it.
 - One rule decides when a drive and a rotation are sent together: while the first
   command runs in the movement model and up to 0.5 seconds after, or, without a travel
   or turn time, up to 0.5 seconds after the hub accepted it. A drive repeats a rotation
@@ -38,6 +46,17 @@ Changed:
   running drive of the other to its target again in the same command, and the stop of
   either cover stops both models. Before, each model ran on after a command or a stop
   for the other drive.
+
+Fixed:
+
+- `Destination.refresh()` no longer stores before every status request. It stores
+  after a status that it took over, so a rotation limit learned from the status is
+  stored at once instead of with the next request or command. A request without values
+  writes nothing.
+- Ids of destinations, rooms and scenes are taken as numbers also when the hub sends
+  them as text. `WebControlPro.dests`, `rooms` and `scenes` and the links of a room are
+  keyed by `int` like the destinations and the store, so a known destination keeps its
+  movement model over a refresh and finds its room.
 
 ## 0.10.1
 

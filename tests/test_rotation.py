@@ -151,11 +151,10 @@ async def test_measured_rotation_beyond_the_range_widens_it(
 async def test_learned_limit_survives_a_restart(
     make_control: ControlFactory, gateway: FakeGateway, tmp_path: Path
 ) -> None:
-    """The widened range is stored."""
+    """The widened range is stored with the status, without another sync."""
     action = await rotate_action(make_control, gateway, slat_config(), tmp_path)
     gateway.status_answers = [status_rotation(90)]
     await action._dest.refresh()
-    await action.sync()
 
     restarted = await rotate_action(make_control, gateway, slat_config(), tmp_path)
     await restarted.sync()

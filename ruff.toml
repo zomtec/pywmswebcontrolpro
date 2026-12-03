@@ -34,7 +34,6 @@ ignore = [
 [lint.per-file-ignores]
 "tests/**" = ["D", "ANN"]
 "simulator/**" = ["D", "ANN", "T20"]
-"pywmswebcontrolpro/webcontrol.py" = ["T20"]  # example main prints
 
 [lint.isort]
 known-first-party = ["pywmswebcontrolpro"]

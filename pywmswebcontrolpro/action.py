@@ -298,7 +298,8 @@ class Action:
     async def sync(self) -> None:
         """Store changes of overwrites, settings and state.
 
-        Call this after commands and measurements. Destination.refresh does it too.
+        Call this after commands and measurements. Destination.refresh does it
+        after a status that it took over.
         """
         self._publish()
         await self._store.flush()
