@@ -295,8 +295,9 @@ class CoverModel:
         rotation range of slats, the slats turn to the limit of the direction,
         the minimum up and the maximum down, as the drive starts, since the
         same motor turns them; the travel times include this turn. After the
-        target the slats turn to the rotation for the end; without one they
-        stay at the limit. turn_times are the times of the slats over the whole
+        target the slats turn to the rotation for the end; without one the
+        hub turns them back to the rotation they had before the drive.
+        turn_times are the times of the slats over the whole
         rotation range, to the minimum and to the maximum rotation.
 
         Returns the delay in seconds until the settle poll.
@@ -323,6 +324,9 @@ class CoverModel:
         opening = target < start
         drive_rotation: int | None = None
         first_turn = last_turn = 0.0
+        if rotation is None and rotation_range is not None:
+            # After a drive with a target only the hub turns the slats back.
+            rotation = self.rotation
         if rotation_range is not None:
             limit = rotation_range[0] if opening else rotation_range[1]
             drive_rotation = math.floor(limit + 0.5)

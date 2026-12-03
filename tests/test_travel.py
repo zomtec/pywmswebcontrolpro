@@ -257,8 +257,8 @@ def test_t17_target_is_clamped() -> None:
     [
         (100, 40, 0, -75, 0),
         (0, 80, -30, 75, -30),
-        (100, 40, None, -75, -75),
-        (0, 80, None, 75, 75),
+        (100, 40, None, -75, 75),
+        (0, 80, None, 75, -75),
     ],
 )
 def test_t18_slats_follow_the_direction_while_moving(
@@ -309,16 +309,29 @@ def test_t20_reversal_turns_the_slats_to_the_new_direction() -> None:
     assert model.is_closing
 
 
-def test_t21_drive_without_travel_time_turns_the_slats_to_the_direction() -> None:
+def test_t21_drive_without_travel_time_keeps_the_rotation_before_the_drive() -> None:
     model = known(0, 0)
 
     model.start_move(0.0, 100, 0, 0, rotation_range=SLATS)
 
+    assert model.rotation == 0
+
+
+def test_t21_drive_without_rotation_turns_the_slats_back() -> None:
+    """The hub turns the slats back to the rotation they had before the drive."""
+    model = known(10, 0)
+
+    model.start_move(0.0, 18, 40, 40, rotation_range=SLATS, turn_times=(1.6, 1.6))
+    model.advance(2.0)
+
     assert model.rotation == 75
+    assert model.pending_rotation == 0
+    assert model.advance(100.0) is True
+    assert model.rotation == 0
 
 
 @pytest.mark.parametrize(
-    ("pending_rotation", "restored_rotation"), [(0, 0), (None, -75)]
+    ("pending_rotation", "restored_rotation"), [(0, 0), (None, 75)]
 )
 def test_t22_restore_during_a_drive_of_slats(
     pending_rotation: int | None, restored_rotation: int

@@ -422,10 +422,11 @@ async def test_rejected_combined_command_keeps_the_running_drive(
         await cover.set_rotation(0)
 
     assert cover.model.is_opening
-    assert cover.model.pending_rotation is None
+    # The drive turns the slats back to the rotation before it, not to 0.
+    assert cover.model.pending_rotation == 75
     gateway.command_answer = {"status": 0}
     await cover.move(60)
-    assert commands(gateway)[-1] == [drive(60)]
+    assert commands(gateway)[-1] == [drive(60), rotate(75)]
 
 
 async def test_rejected_rotation_is_not_repeated(

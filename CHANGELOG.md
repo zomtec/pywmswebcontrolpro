@@ -94,6 +94,10 @@ Changed:
 
 Fixed:
 
+- After a drive without a rotation the movement model turns the slats back to the
+  rotation they had before the drive, like the hub does. Until now they stayed at the
+  rotation of the direction (the minimum up, the maximum down) until the next status.
+  A new drive during such a drive sends that rotation with it.
 - `Action.set_rotation_range()` refuses a limit that is no finite number with
   `ValueError`. A stored overwrite that is no finite number, or of another value than
   `minValue` and `maxValue`, is left out when the settings are read.
