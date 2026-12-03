@@ -1,7 +1,7 @@
 """Tests of the cover commands that keep a drive and its rotation together."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -423,7 +423,9 @@ async def test_rejected_combined_command_keeps_the_running_drive(
 
     assert cover.model.is_opening
     assert cover.model.pending_rotation is None
-    assert cover.model.recent_rotation(clock()) is None
+    gateway.command_answer = {"status": 0}
+    await cover.move(60)
+    assert commands(gateway)[-1] == [drive(60)]
 
 
 async def test_rejected_rotation_is_not_repeated(
@@ -708,7 +710,7 @@ async def test_stop_of_the_valance_stops_the_awning(
     awning_cover.advance()
 
     assert not awning_cover.model.is_travelling
-    assert awning_cover.model.drive_target is None
+    assert awning_cover.drive_target is None
     assert stored_state(tmp_path, AWNING_DEST_ID) == {
         str(AWNING_ID): {"percentage": 10},
         str(VALANCE_ID): {"percentage": 30},
@@ -800,7 +802,7 @@ async def test_measurement_during_a_drive_is_ignored(
 
     assert outcome.measurements == {DRIVE_ID: Measurement(False, False)}
     assert outcome.follow_up is None
-    assert cover.model.drive_target == 40
+    assert cover.drive_target == 40
 
 
 async def test_deviation_is_asked_again_a_few_times(
@@ -861,7 +863,7 @@ async def test_status_requested_during_a_command_is_not_taken_over(
     assert outcome.outdated
     assert outcome.measurements == {}
     assert outcome.follow_up is None
-    assert cover.model.drive_target == 40
+    assert cover.drive_target == 40
     assert "percentage" not in cover.drive.values
 
 
@@ -882,3 +884,106 @@ async def test_awning_and_valance_share_the_follow_ups(
         VALANCE_ID: Measurement(True, True),
     }
     assert [o.follow_up for o in outcomes] == [FOLLOW_UP_DELAY, None]
+
+
+async def set_turn_times(cover: Cover, seconds: float) -> None:
+    """Set the turn time of the slats in both directions."""
+    assert cover.rotation is not None
+    for direction in TravelDirection:
+        await cover.rotation.set_turn_time(direction, seconds)
+
+
+@pytest.mark.parametrize(
+    ("travel_time", "later", "expected"),
+    [
+        (TRAVEL_TIME, 10.0, [drive(60), rotate(0)]),
+        (TRAVEL_TIME, 16.0 + 0.4, [drive(60), rotate(0)]),
+        (TRAVEL_TIME, 16.0 + 0.6, [rotate(0)]),
+        (0, 0.4, [drive(60), rotate(0)]),
+        (0, 0.6, [rotate(0)]),
+    ],
+)
+async def test_drive_counts_as_running_within_the_combine_window(
+    cover: Cover,
+    gateway: FakeGateway,
+    clock: Clock,
+    travel_time: float,
+    later: float,
+    expected: list[dict[str, Any]],
+) -> None:
+    """A rotation goes with a drive until COMBINE_WINDOW after its end."""
+    for direction in TravelDirection:
+        await cover.drive.set_travel_time(direction, travel_time)
+    await cover.move(60)
+    clock.at(later)
+
+    await cover.set_rotation(0)
+
+    assert commands(gateway)[-1] == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [Cover.stop, lambda cover: cover.set_rotation(45)],
+    ids=["stop", "rotation"],
+)
+async def test_stop_and_rotation_end_the_running_drive(
+    cover: Cover, clock: Clock, command: Callable[[Cover], Awaitable[float]]
+) -> None:
+    """After a stop or a rotation alone no drive is taken along any more."""
+    await cover.move(40, rotation=0)
+    clock.at(100)
+    assert cover.drive_target == 40
+
+    await command(cover)
+
+    assert cover.drive_target is None
+
+
+@pytest.mark.parametrize(
+    ("turn_time", "later", "expected"),
+    [
+        (0, 0.4, [drive(40), rotate(45)]),
+        (0, 0.6, [drive(40)]),
+        (1.5, 0.3 + 0.4, [drive(40), rotate(45)]),
+        (1.5, 0.3 + 0.6, [drive(40)]),
+    ],
+)
+async def test_rotation_is_repeated_while_it_runs_and_within_the_window(
+    cover: Cover,
+    gateway: FakeGateway,
+    clock: Clock,
+    turn_time: float,
+    later: float,
+    expected: list[dict[str, Any]],
+) -> None:
+    """A drive repeats a rotation until COMBINE_WINDOW after the end of its turn."""
+    await set_turn_times(cover, turn_time)
+    # From 75 to 45 is a fifth of the range, the turn takes turn_time / 5.
+    await cover.set_rotation(45)
+    clock.at(later)
+
+    await cover.move(40)
+
+    assert commands(gateway)[-1] == expected
+
+
+@pytest.mark.parametrize(
+    ("later", "expected"),
+    [(0.75 + 0.4, [drive(100), rotate(30)]), (0.75 + 0.6, [rotate(30)])],
+)
+async def test_turn_at_the_drive_target_counts_as_running_drive(
+    cover: Cover,
+    gateway: FakeGateway,
+    clock: Clock,
+    later: float,
+    expected: list[dict[str, Any]],
+) -> None:
+    """A drive to the current percentage with a rotation runs while the slats turn."""
+    await set_turn_times(cover, 1.5)
+    await cover.move(100, rotation=0)
+    clock.at(later)
+
+    await cover.set_rotation(30)
+
+    assert commands(gateway)[-1] == expected

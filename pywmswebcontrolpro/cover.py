@@ -25,10 +25,26 @@ from .const import (
     WMS_WebControl_pro_API_responseType,
 )
 from .settings import TravelDirection
-from .travel import CoverModel, Measurement, valid_percentage, valid_rotation
+from .travel import (
+    CoverModel,
+    Measurement,
+    clamp_percent,
+    valid_percentage,
+    valid_rotation,
+)
 
 if TYPE_CHECKING:
     from .destination import Destination
+
+# A command counts as running while the model drives the cover or turns the
+# slats and this long after, or this long after the hub accepted it when the
+# model has no travel or turn time. Meanwhile a rotation is sent together with
+# the drive and a drive repeats the rotation. Automations and scenes send
+# their commands right after each other.
+COMBINE_WINDOW = 0.5
+# A second stop this soon after a stop, with no command between, is not sent
+# again: the hub already stops, it would only add radio traffic.
+STOP_REPEAT_WINDOW = 1.0
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +68,10 @@ class Cover:
         self._rotation = rotation
         self._lock: asyncio.Lock = dest._command_lock
         self._stopped_at: float | None = None
+        # Target of the last drive and the end of its movement in the model.
+        self._sent_drive: tuple[float, float] | None = None
+        # The rotation the user sent and the end of its turn in the model.
+        self._sent_rotation: tuple[int, float] | None = None
 
     def __str__(self) -> str:
         """Return the destination and the drive for logs."""
@@ -79,6 +99,14 @@ class Cover:
     def model(self) -> CoverModel:
         """Return the movement model of the drive."""
         return self._drive.model
+
+    @property
+    def drive_target(self) -> float | None:
+        """Return the target of the last accepted drive.
+
+        None after a stop or a rotation without a drive.
+        """
+        return None if self._sent_drive is None else self._sent_drive[0]
 
     def advance(self) -> bool:
         """Move the displayed percentage to now, True if a drive ended with it."""
@@ -179,7 +207,7 @@ class Cover:
             now = monotonic()
             if (
                 self._stopped_at is not None
-                and now - self._stopped_at <= self.model.settings.stop_repeat_window
+                and now - self._stopped_at <= STOP_REPEAT_WINDOW
             ):
                 _LOGGER.debug("%s: stop just sent, not sent again", self)
                 return self.model.settings.settle_after_stop
@@ -191,6 +219,7 @@ class Cover:
             for cover in self._dest._covers.values():
                 cover._stopped_at = now
                 cover.model.stop(now)
+                cover._forget_commands()
                 _LOGGER.debug("%s: stopped, %r", cover, cover.model)
             await self._dest.sync()
             return self.model.settings.settle_after_stop
@@ -217,7 +246,7 @@ class Cover:
         now = monotonic()
         # A movement that has ended has no pending rotation any more.
         self.model.advance(now)
-        if (recent := self.model.recent_rotation(now)) is not None:
+        if (recent := self._recent_rotation(now)) is not None:
             return recent
         minimum, maximum = self._require_rotation().rotation_range
         if percentage == 0:
@@ -232,8 +261,10 @@ class Cover:
         await self._send(percentage, rotation)
         now = monotonic()
         delay = self._drive.start_move(now, percentage, rotation, **self._slats())
+        end = self._movement_end(now)
+        self._sent_drive = (clamp_percent(percentage), end)
         if remember and rotation is not None:
-            self.model.remember_rotation(now, rotation)
+            self._sent_rotation = (rotation, end)
         _LOGGER.debug(
             "%s: drive to %s with rotation %s, poll in %.1f s, %r",
             self,
@@ -247,13 +278,14 @@ class Cover:
 
     async def _turn(self, rotation: int) -> float:
         async with self._lock:
-            target = self.model.drive_target
-            if target is not None and self.model.drive_running(monotonic()):
+            target = self.drive_target
+            if target is not None and self._drive_running(monotonic()):
                 return await self._move(target, rotation, True)
             await self._send(None, rotation)
             now = monotonic()
             delay = self.model.set_rotation(now, rotation, **self._slats())
-            self.model.remember_rotation(now, rotation)
+            self._sent_drive = None
+            self._sent_rotation = (rotation, self._movement_end(now))
             _LOGGER.debug(
                 "%s: turn to %s, poll in %.1f s, %r", self, rotation, delay, self.model
             )
@@ -277,7 +309,38 @@ class Cover:
 
     def _running_drive(self, now: float) -> float | None:
         """Return the target of a drive that a command to another drive aborts."""
-        target = self.model.drive_target
-        if target is None or not self.model.drive_running(now):
+        target = self.drive_target
+        if target is None or not self._drive_running(now):
             return None
         return target
+
+    def _forget_commands(self) -> None:
+        self._sent_drive = None
+        self._sent_rotation = None
+
+    def _movement_end(self, now: float) -> float:
+        """Return the end of the movement that a command just started, now if none."""
+        end = self.model.movement_end
+        return now if end is None else max(now, end)
+
+    def _drive_running(self, now: float) -> bool:
+        """Return True while a new rotation has to be sent with the last drive.
+
+        That is while the calculated drive runs and up to COMBINE_WINDOW after
+        its calculated end, or after it was accepted.
+        """
+        self.model.advance(now)
+        if self._sent_drive is None:
+            return False
+        return self.model.is_travelling or now - self._sent_drive[1] <= COMBINE_WINDOW
+
+    def _recent_rotation(self, now: float) -> int | None:
+        """Return the rotation of the running command, if it brought one.
+
+        A command runs while the model turns the slats or drives the cover
+        and up to COMBINE_WINDOW after, or after it was accepted.
+        """
+        if self._sent_rotation is None:
+            return None
+        rotation, end = self._sent_rotation
+        return None if now - end > COMBINE_WINDOW else rotation
