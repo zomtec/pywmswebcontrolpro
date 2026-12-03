@@ -867,6 +867,21 @@ async def test_status_requested_during_a_command_is_not_taken_over(
     assert "percentage" not in cover.drive.values
 
 
+async def test_status_waiting_while_a_command_is_sent_is_taken_over(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    """A request that waits for the spacing goes to the hub after the command."""
+    dest = control.dests[SLAT_DEST_ID]
+    gateway.status_answers = [slat_status(100, 75), slat_status(100, 75)]
+    await dest.refresh()
+    control.request_spacing = 0.05
+
+    outcome, _ = await asyncio.gather(dest.refresh(), cover.move(40))
+
+    assert not outcome.outdated
+    assert cover.drive.values["percentage"] == 100
+
+
 async def test_awning_and_valance_share_the_follow_ups(
     awning: tuple[Cover, Cover], control: WebControlPro, gateway: FakeGateway
 ) -> None:

@@ -59,7 +59,8 @@ class RefreshOutcome:
     holds, by the id of the drive action, how each cover took over its
     measured percentage and rotation: a cover without a value in the status
     has no entry. outdated is True when a command of the destination was
-    sent while the status was requested; such a status is not taken over.
+    sent after the status request went to the hub; such a status is not taken
+    over.
     follow_up is the delay in seconds until the status should be requested
     again because a cover deviated from its known position, None if no
     further request is needed. The outcome is truthy only if the hub

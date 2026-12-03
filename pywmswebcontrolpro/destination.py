@@ -201,16 +201,18 @@ class Destination:
         With retries=0 exactly one request is sent. The values are taken over
         by the actions and the measured percentage and rotation by the
         movement models of all drives, whether a cover was asked for or not,
-        and stored. A status requested while a command of the destination
-        was sent is not taken over. On any failure the previously known
+        and stored. A status that went to the hub before a command of the
+        destination was sent is not taken over; a request that only waited
+        for the other requests while the command was sent is. On any failure the previously known
         values stay unchanged. The outcome tells how each cover took the
         measurement over and when to ask again. It is counted in stats
         instead of being logged for every failure. With raise_on_error a
         WebControlProError of the request is raised instead of counted.
         cause tells the statistics a regular request from one after a command.
         """
-        commands = self._commands
-        result, values, duration = await self._request_status(retries, raise_on_error)
+        result, values, duration, commands = await self._request_status(
+            retries, raise_on_error
+        )
         self._record(result, cause, duration)
         if result is not RefreshResult.OK:
             self._follow_ups = 0
@@ -271,39 +273,49 @@ class Destination:
 
     async def _request_status(
         self, retries: int, raise_on_error: bool
-    ) -> tuple[RefreshResult, dict[int, dict[str, Any]], float | None]:
-        """Return the result, the values and the answer time of the last request."""
+    ) -> tuple[RefreshResult, dict[int, dict[str, Any]], float | None, int]:
+        """Return the result, the values and the answer time of the last request.
+
+        The last item is the command count when the last request went to the
+        hub, a command sent later makes its answer outdated.
+        """
         status: dict[str, Any] = {}
         duration: float | None = None
+        commands = self._commands
+
+        def sending() -> None:
+            nonlocal commands
+            commands = self._commands
+
         for attempt in range(retries + 1):
             try:
-                status, duration = await self._control._getStatus(self._id)
+                status, duration = await self._control._getStatus(self._id, sending)
             except WebControlProError:
                 if raise_on_error:
                     raise
-                return RefreshResult.ERROR, {}, None
+                return RefreshResult.ERROR, {}, None, commands
             if ERROR_RADIO_BUSY not in (status.get("errors") or ()):
                 break
             if attempt < retries:
                 await asyncio.sleep(self._control.retry_delay)
         else:
-            return RefreshResult.BUSY, {}, duration
+            return RefreshResult.BUSY, {}, duration, commands
 
         if not status:
-            return RefreshResult.EMPTY, {}, duration
+            return RefreshResult.EMPTY, {}, duration, commands
 
         try:
             values = self._apply_status(status)
         except (AttributeError, KeyError, TypeError) as err:
             _LOGGER.debug("Unexpected status for %s (%s): %r", self, self._id, err)
-            return RefreshResult.ERROR, {}, duration
+            return RefreshResult.ERROR, {}, duration, commands
         if values is None:
             result = (
                 RefreshResult.ERROR if status.get("errors") else RefreshResult.EMPTY
             )
-            return result, {}, duration
+            return result, {}, duration, commands
         self._status = status
-        return RefreshResult.OK, values, duration
+        return RefreshResult.OK, values, duration, commands
 
     def _apply_status(self, status: dict[str, Any]) -> dict[int, dict[str, Any]] | None:
         values: dict[int, dict[str, Any]] = {}
