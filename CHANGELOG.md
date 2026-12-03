@@ -16,6 +16,14 @@ Breaking changes:
   movement models of all drives of the destination and stores them. An application
   that still hands `RefreshOutcome.values` to `Cover.apply_measurement` gets no
   deviation any more, it uses `RefreshOutcome.follow_up` instead.
+- The movement model belongs to the cover, not to the drive action: `Action.model`,
+  `Action.start_move()` and `Action.apply_measurement()` are gone. `Cover.model` is the
+  model, `Cover.move()` and `Cover.apply_measurement()` drive and measure it, and
+  `Cover.sync()` stores its state (`Action.sync()` stores the settings only). Every
+  drive action has its cover from the start, `Destination.covers` returns them by drive
+  action id. `Destination.cover()` raises `NotImplementedError` for an action that is no
+  drive. In the diagnostics the model is under `covers` of the destination instead of
+  `model` of the action.
 - `Action` has no untyped access any more: `action.<name>` for a field of the
   configuration (`__getattr__`, also with the prefix `wms__`) and `action["<name>"]`
   (`__getitem__`, `__setitem__`, `__delitem__`) are gone. `Action.config` returns the

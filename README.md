@@ -169,20 +169,22 @@ are stored together with the next one. A drive only writes the `state.json` of i
 destination. Files of destinations that the hub does not report are not touched.
 Without a persist path nothing is stored.
 
-`Action.model` is the movement model of the cover driven by this action: `start_move`,
-`stop`, `set_rotation` and `apply_measurement` calculate the displayed percentage and
-rotation, which are replaced by measured values when the cover stands still. The model
-belongs to the drive action, so an awning and its valance, which share a destination,
-each have their own model (see "Awning and valance" below). After a restart the state
-is restored from the file and marked as `restored` until a measurement arrives.
+`Cover.model` is the movement model of a cover (`CoverModel` in
+`pywmswebcontrolpro/travel.py`): `start_move`, `stop`, `set_rotation` and
+`apply_measurement` calculate the displayed percentage and rotation, which are replaced
+by measured values when the cover stands still. Each drive action has its cover from
+the start (`Destination.covers`, by drive action id), so an awning and its valance,
+which share a destination, each have their own model (see "Awning and valance" below),
+and every model takes each status over. After a restart the state is restored from the
+file and marked as `restored` until a measurement arrives.
 
 The library uses the values of the hub only: the percentage of a drive is 0 open and
 100 closed, the rotation of slats is in whole degrees, 0 is horizontal. Scales of a
 user interface, for example the position and tilt of Home Assistant, are converted by
 the application. The commands of `Cover`, `Cover.apply_measurement` and the setters
 of the settings store their changes themselves. `Destination.refresh` stores after a
-status that it took over, for example a learned rotation limit. Code that changes the
-model of an action directly calls `Action.sync()` afterwards.
+status that it took over, for example a learned rotation limit. Code that changes a
+model directly calls `Cover.sync()` afterwards.
 
 ## Rotation limits of slat drives (firmware bug)
 

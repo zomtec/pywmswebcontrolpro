@@ -67,6 +67,9 @@ class Cover:
         self._drive = drive
         self._rotation = rotation
         self._lock: asyncio.Lock = dest._command_lock
+        self._store = dest._control._store
+        self._model = CoverModel()
+        self._restore(self._store.state(dest.id, drive.id))
         self._stopped_at: float | None = None
         # Target of the last drive and the end of its movement in the model.
         self._sent_drive: tuple[float, float] | None = None
@@ -97,8 +100,8 @@ class Cover:
 
     @property
     def model(self) -> CoverModel:
-        """Return the movement model of the drive."""
-        return self._drive.model
+        """Return the movement model of the cover, restored after a restart."""
+        return self._model
 
     @property
     def drive_target(self) -> float | None:
@@ -126,7 +129,7 @@ class Cover:
         request follows.
         """
         result = self._apply(percentage, rotation)
-        await self._drive.sync()
+        await self.sync()
         return result
 
     def _take_over(self, values: dict[int, dict[str, Any]]) -> Measurement | None:
@@ -141,7 +144,7 @@ class Cover:
         return self._apply(percentage, rotation)
 
     def _apply(self, percentage: float | None, rotation: int | None) -> Measurement:
-        result = self._drive.apply_measurement(monotonic(), percentage, rotation)
+        result = self.model.apply_measurement(monotonic(), percentage, rotation)
         _LOGGER.debug(
             "%s: measured percentage %s, rotation %s, %s, %r",
             self,
@@ -224,6 +227,38 @@ class Cover:
             await self._dest.sync()
             return self.model.settings.settle_after_stop
 
+    async def sync(self) -> None:
+        """Store the state of the model.
+
+        The commands and apply_measurement do it themselves, code that
+        changes the model directly calls it afterwards.
+        """
+        self._publish()
+        await self._store.flush()
+
+    def diag(self) -> dict[str, Any]:
+        """Return the model for the diagnostics."""
+        return {
+            **self.model.snapshot(),
+            "source": self.model.source.value if self.model.source else None,
+        }
+
+    def _restore(self, state: dict[str, Any]) -> None:
+        self.model.restore(
+            valid_percentage(state.get("percentage")),
+            valid_rotation(state.get("rotation")),
+            valid_percentage(state.get("target_percentage")),
+            valid_rotation(state.get("target_rotation")),
+        )
+
+    def _publish(self) -> None:
+        """Hand the state of the model to the store."""
+        self._store.set_state(
+            self._dest.id,
+            self._drive.id,
+            {k: v for k, v in self.model.snapshot().items() if v is not None},
+        )
+
     def _require_rotation(self) -> Action:
         if self._rotation is None:
             raise NotImplementedError(f"{self._drive} of {self._dest} cannot rotate")
@@ -260,7 +295,14 @@ class Cover:
     ) -> float:
         await self._send(percentage, rotation)
         now = monotonic()
-        delay = self._drive.start_move(now, percentage, rotation, **self._slats())
+        delay = self.model.start_move(
+            now,
+            percentage,
+            self._drive.settings.travel_time(TravelDirection.OPEN),
+            self._drive.settings.travel_time(TravelDirection.CLOSE),
+            rotation,
+            **self._slats(),
+        )
         end = self._movement_end(now)
         self._sent_drive = (clamp_percent(percentage), end)
         if remember and rotation is not None:
@@ -273,7 +315,7 @@ class Cover:
             delay,
             self.model,
         )
-        await self._drive.sync()
+        await self.sync()
         return delay
 
     async def _turn(self, rotation: int) -> float:
@@ -289,7 +331,7 @@ class Cover:
             _LOGGER.debug(
                 "%s: turn to %s, poll in %.1f s, %r", self, rotation, delay, self.model
             )
-            await self._drive.sync()
+            await self.sync()
             return delay
 
     async def _send(self, percentage: float | None, rotation: int | None) -> None:
