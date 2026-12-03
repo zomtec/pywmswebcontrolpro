@@ -34,6 +34,15 @@ from .room import Room
 from .scene import Scene
 from .store import HubStore
 
+__all__ = [
+    "DEFAULT_COMMAND_SPACING",
+    "DEFAULT_REQUEST_SPACING",
+    "DEFAULT_RETRY_DELAY",
+    "DEFAULT_STALE_WARNING_AFTER",
+    "ConfigChanges",
+    "WebControlPro",
+]
+
 DEFAULT_STALE_WARNING_AFTER = timedelta(hours=24)
 DEFAULT_RETRY_DELAY = 1.0
 DEFAULT_REQUEST_SPACING = 0.5

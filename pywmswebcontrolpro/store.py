@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import tempfile
-import warnings
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -15,7 +14,12 @@ from typing import Any
 import aiofiles
 from aiofiles.os import path as aio_path
 
-from . import settings
+__all__ = [
+    "SETTINGS_FILE",
+    "STATE_FILE",
+    "STORE_VERSION",
+    "HubStore",
+]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,19 +28,6 @@ SETTINGS_FILE = "settings.json"
 STATE_FILE = "state.json"
 
 type _Entries = dict[str, dict[str, Any]]
-
-
-def __getattr__(name: str) -> Any:
-    """Keep the settings importable from here for one more minor version."""
-    if name in ("ActionSettings", "TravelDirection"):
-        warnings.warn(
-            f"Import {name} from pywmswebcontrolpro.settings, the import from "
-            "pywmswebcontrolpro.store is removed in 0.12.0",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return getattr(settings, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _valid_entries(path: Path, data: Any) -> _Entries:

@@ -8,6 +8,11 @@ from .travel import TravelSettings
 if TYPE_CHECKING:
     from .webcontrol import WebControlPro
 
+__all__ = [
+    "SETTLE_AFTER_SCENE",
+    "Scene",
+]
+
 # The hub does not tell which destinations a scene moves or for how long, so
 # the status is requested after the delay of a drive of unknown duration.
 SETTLE_AFTER_SCENE = TravelSettings().settle_unknown_travel

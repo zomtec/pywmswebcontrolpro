@@ -10,6 +10,11 @@ from .const import WMS_WebControl_pro_API_responseType
 if TYPE_CHECKING:
     from .destination import Destination
 
+__all__ = [
+    "SETTLE_AFTER_SWITCH",
+    "SwitchedDevice",
+]
+
 # Seconds until the status should be requested after a switch or dim command.
 SETTLE_AFTER_SWITCH = 2.0
 ON_OFF_STATE = "onOffState"

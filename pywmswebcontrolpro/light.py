@@ -9,6 +9,10 @@ from .travel import valid_percentage
 if TYPE_CHECKING:
     from .destination import Destination
 
+__all__ = [
+    "Light",
+]
+
 PERCENTAGE = "percentage"
 
 
