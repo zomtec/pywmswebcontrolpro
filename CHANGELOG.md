@@ -49,8 +49,11 @@ Added:
   over), `RefreshOutcome.follow_up` (seconds until the status should be requested
   again after a deviation, at most 3 times in a row for each destination) and
   `RefreshOutcome.outdated` (a command of the destination was sent after the status
-  request went to the hub, the status is not taken over; a request that only waited for
-  the spacing of the requests while the command was sent is taken over).
+  request went to the hub, the status is not taken over). A request that waited for the
+  spacing of the requests while a command of the destination was sent is not sent at
+  all: `RefreshResult.SKIPPED`, not counted in the statistics. Its answer would come
+  while the command moves the cover and is ignored or radio busy; the command plans its
+  own request.
 - `Destination.light()` and `Destination.load()` return the commands of a light (with
   dimming for a dimmer) and of a load: `turn_on()`, `turn_off()`, `set_brightness()`,
   `is_on` and `brightness`. A command keeps the state it set also when no status came
