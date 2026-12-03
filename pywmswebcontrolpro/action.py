@@ -11,34 +11,18 @@ from .const import (
     WMS_WebControl_pro_API_actionType,
     WMS_WebControl_pro_API_responseType,
 )
-from .store import ActionSettings, TravelDirection
-from .travel import (
-    CoverModel,
-    Measurement,
-    closed_rotations,
-    open_rotation,
-    valid_percentage,
-    valid_rotation,
+from .settings import (
+    MAX_VALUE,
+    MIN_VALUE,
+    ActionSettings,
+    RotationLimits,
+    TravelDirection,
 )
+from .travel import CoverModel, Measurement, valid_percentage, valid_rotation
 
 if TYPE_CHECKING:
     from .destination import Destination
     from .webcontrol import WebControlPro
-
-# Firmware bug of the WMS WebControl pro: the hub reports the rotation limits
-# of slat drives as -127 and 127, the drives turn from -75 to 75. Warema knows
-# the bug and has not fixed it. While the hub reports exactly these limits,
-# -75 and 75 are used instead. A rotation measured beyond them widens the
-# range, and the user can overwrite it. The workaround ends by itself when a
-# firmware reports other limits and can then be removed.
-ROTATION_LIMIT_REPORTED_BY_BUG = 127
-ROTATION_LIMIT_DEFAULT = 75
-_MIN_VALUE = "minValue"
-_MAX_VALUE = "maxValue"
-
-
-def _is_number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 class ActionList(list[dict[str, Any]]):
@@ -84,12 +68,13 @@ class Action:
             actionDescription
         )
         self._attrs = kwargs
-        self._defaults = self._rotation_defaults()
         self._params: dict[str, Any] = {}
         stored = self._store.settings(dest.id, self._id)
         overwrites = stored.get("overwrites")
-        self._overwrites: dict[str, Any] = (
-            overwrites if isinstance(overwrites, dict) else {}
+        self._limits = RotationLimits(
+            (kwargs.get(MIN_VALUE), kwargs.get(MAX_VALUE)),
+            overwrites if isinstance(overwrites, dict) else None,
+            workaround=self._actionType is WMS_WebControl_pro_API_actionType.Rotation,
         )
         self._settings = ActionSettings.from_dict(stored.get("settings"))
         self.model = CoverModel()
@@ -152,48 +137,14 @@ class Action:
 
     # --- Private methods ---
 
-    def _rotation_defaults(self) -> dict[str, Any]:
-        if (
-            self._actionType is WMS_WebControl_pro_API_actionType.Rotation
-            and self._attrs.get(_MIN_VALUE) == -ROTATION_LIMIT_REPORTED_BY_BUG
-            and self._attrs.get(_MAX_VALUE) == ROTATION_LIMIT_REPORTED_BY_BUG
-        ):
-            return {
-                _MIN_VALUE: -ROTATION_LIMIT_DEFAULT,
-                _MAX_VALUE: ROTATION_LIMIT_DEFAULT,
-            }
-        return {}
-
-    def _rotation_limit(self, name: str) -> Any:
-        if name in self._overwrites:
-            return self._overwrites[name]
-        return self._defaults.get(name, self._attrs.get(name))
-
     def _update_params(self, value: dict[str, Any]) -> None:
         self._params.update(value)
-        self._learn_rotation_range(value.get("rotation"))
+        if self._actionType is WMS_WebControl_pro_API_actionType.Rotation:
+            self._limits.learn(value.get("rotation"))
 
     def _assume(self, values: dict[str, Any]) -> None:
         """Take over the values of an accepted command until a status tells others."""
         self._params.update(values)
-
-    def _learn_rotation_range(self, rotation: Any) -> None:
-        if (
-            self._actionType is not WMS_WebControl_pro_API_actionType.Rotation
-            or not _is_number(rotation)
-        ):
-            return
-        reported_min, reported_max = self.reported_rotation_range
-        if not (_is_number(reported_min) and _is_number(reported_max)):
-            return
-        # The reported limits themselves are no real position of a drive.
-        if not reported_min < rotation < reported_max:
-            return
-        minimum, maximum = self.rotation_range
-        if rotation < minimum:
-            self._overwrites[_MIN_VALUE] = rotation
-        elif rotation > maximum:
-            self._overwrites[_MAX_VALUE] = rotation
 
     def _restore_model(self, state: dict[str, Any]) -> None:
         self.model.restore(
@@ -206,8 +157,8 @@ class Action:
     def _publish(self) -> None:
         """Hand the data that differs from the defaults to the store."""
         settings: dict[str, Any] = {}
-        if self._overwrites:
-            settings["overwrites"] = self._overwrites
+        if overwrites := self._limits.overwrites:
+            settings["overwrites"] = dict(overwrites)
         if changed := self._settings.changed():
             settings["settings"] = changed
         self._store.set_settings(self._dest.id, self._id, settings)
@@ -249,37 +200,36 @@ class Action:
     @property
     def reported_rotation_range(self) -> tuple[Any, Any]:
         """Return the rotation limits as the hub reports them."""
-        return self._attrs.get(_MIN_VALUE), self._attrs.get(_MAX_VALUE)
+        return self._limits.reported
 
     @property
     def rotation_range(self) -> tuple[float, float]:
-        """Return the rotation limits in use, minimum and maximum.
+        """Return the rotation limits in use, minimum and maximum, see RotationLimits.
 
-        An overwrite wins over the default for the firmware bug, which wins
-        over the limits of the hub.
+        Only a rotation action has the workaround for the firmware bug and
+        learns limits from measured rotations.
         """
-        return self._rotation_limit(_MIN_VALUE), self._rotation_limit(_MAX_VALUE)
+        return self._limits.range
 
     async def set_rotation_range(
         self, *, minimum: float | None = None, maximum: float | None = None
     ) -> None:
-        """Overwrite one or both rotation limits and store them."""
-        if minimum is not None:
-            self._overwrites[_MIN_VALUE] = minimum
-        if maximum is not None:
-            self._overwrites[_MAX_VALUE] = maximum
+        """Overwrite one or both rotation limits and store them.
+
+        Raises ValueError for a limit that is no finite number.
+        """
+        self._limits.set(minimum=minimum, maximum=maximum)
         await self.sync()
 
     async def reset_rotation_range(self) -> None:
         """Remove the overwritten rotation limits and store that."""
-        self._overwrites.pop(_MIN_VALUE, None)
-        self._overwrites.pop(_MAX_VALUE, None)
+        self._limits.reset()
         await self.sync()
 
     @property
     def open_rotation(self) -> int:
         """Return the rotation of open slats, closest to 0 within the limits in use."""
-        return open_rotation(*self.rotation_range)
+        return self._limits.open_rotation
 
     @property
     def closed_rotations(self) -> list[int]:
@@ -287,7 +237,7 @@ class Action:
 
         See closed_rotations in travel.py, the first is the one to close to.
         """
-        return closed_rotations(*self.rotation_range)
+        return self._limits.closed_rotations
 
     def start_move(
         self,
@@ -361,8 +311,8 @@ class Action:
             "actionDescription": self.actionDescription.name,
             "attrs": self._attrs,
             "params": self._params,
-            "overwrites": self._overwrites,
-            "defaults": self._defaults,
+            "overwrites": dict(self._limits.overwrites),
+            "defaults": dict(self._limits.default),
             "settings": asdict(self._settings),
             "model": {
                 **self.model.snapshot(),

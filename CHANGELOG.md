@@ -19,8 +19,19 @@ Breaking changes:
   (`Cover`, `Light`, `Load`, `SlatRotation`), rotation limits with
   `Action.set_rotation_range()` and `Action.reset_rotation_range()`.
 
+Deprecated:
+
+- `ActionSettings` and `TravelDirection` moved from `pywmswebcontrolpro.store` to the
+  new module `pywmswebcontrolpro.settings`. The import from `store` still works with a
+  `DeprecationWarning` and is removed in 0.12.0.
+
 Added:
 
+- `RotationLimits` (`pywmswebcontrolpro.settings`) holds the rotation limits of an
+  action: reported by the hub, the default of the workaround for the firmware bug, and
+  the overwrites, set or learned. `Action` uses it for `rotation_range`,
+  `set_rotation_range()`, `reset_rotation_range()`, `open_rotation` and
+  `closed_rotations`. `pywmswebcontrolpro/store.py` only reads and writes the files.
 - `RefreshOutcome.measurements` (by drive action id, how each cover took the status
   over), `RefreshOutcome.follow_up` (seconds until the status should be requested
   again after a deviation, at most 3 times in a row for each destination) and
@@ -65,6 +76,9 @@ Changed:
 
 Fixed:
 
+- `Action.set_rotation_range()` refuses a limit that is no finite number with
+  `ValueError`. A stored overwrite that is no finite number, or of another value than
+  `minValue` and `maxValue`, is left out when the settings are read.
 - `Destination.refresh()` no longer stores before every status request. It stores
   after a status that it took over, so a rotation limit learned from the status is
   stored at once instead of with the next request or command. A request without values

@@ -8,15 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from pywmswebcontrolpro import store
+from pywmswebcontrolpro import settings, store
 from pywmswebcontrolpro.action import Action
-from pywmswebcontrolpro.store import (
-    SETTINGS_FILE,
-    STATE_FILE,
-    STORE_VERSION,
-    ActionSettings,
-    TravelDirection,
-)
+from pywmswebcontrolpro.settings import ActionSettings, TravelDirection
+from pywmswebcontrolpro.store import SETTINGS_FILE, STATE_FILE, STORE_VERSION
 from pywmswebcontrolpro.travel import PositionSource
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
@@ -618,3 +613,18 @@ async def test_invalid_stored_turn_time_is_the_default(
 
     assert action.settings.turn_time(TravelDirection.OPEN) == 1.6
     assert action.settings.turn_time(TravelDirection.CLOSE) == 1.6
+
+
+@pytest.mark.parametrize("name", ["ActionSettings", "TravelDirection"])
+def test_settings_from_the_store_module_are_deprecated(name: str) -> None:
+    """The old import still works for one minor version and warns."""
+    with pytest.warns(DeprecationWarning, match="pywmswebcontrolpro.settings"):
+        moved = getattr(store, name)
+
+    assert moved is getattr(settings, name)
+
+
+def test_store_module_has_no_other_attributes() -> None:
+    """Only the moved names are forwarded."""
+    with pytest.raises(AttributeError):
+        _ = store.RotationLimits

@@ -15,7 +15,7 @@ from pywmswebcontrolpro.cover import Cover
 from pywmswebcontrolpro.destination import FOLLOW_UP_DELAY
 from pywmswebcontrolpro.exceptions import WebControlProCommandError
 from pywmswebcontrolpro.refresh import ERROR_RADIO_BUSY, RefreshResult
-from pywmswebcontrolpro.store import TravelDirection
+from pywmswebcontrolpro.settings import TravelDirection
 from pywmswebcontrolpro.travel import Measurement
 from pywmswebcontrolpro.webcontrol import WebControlPro
 

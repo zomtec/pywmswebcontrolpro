@@ -11,6 +11,7 @@ from pywmswebcontrolpro.const import (
     WMS_WebControl_pro_API_actionDescription,
     WMS_WebControl_pro_API_actionType,
 )
+from pywmswebcontrolpro.settings import RotationLimits
 from pywmswebcontrolpro.travel import closed_rotations, open_rotation
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
@@ -180,6 +181,43 @@ async def test_rotation_range_can_be_set_and_reset(
     await action.reset_rotation_range()
     assert action.rotation_range == (-75, 75)
     assert not (tmp_path / str(SLAT_DEST_ID)).exists()
+
+
+@pytest.mark.parametrize(
+    "overwrites",
+    [
+        {"minValue": "x", "maxValue": True},
+        {"minValue": None, "maxValue": float("nan")},
+        {"rotation": 10},
+    ],
+)
+def test_invalid_stored_overwrites_are_left_out(overwrites: dict[str, Any]) -> None:
+    """Only numbers for minValue and maxValue are overwrites."""
+    limits = RotationLimits((-127, 127), overwrites)
+
+    assert limits.overwrites == {}
+    assert limits.range == (-75, 75)
+
+
+def test_limits_without_workaround_are_the_reported_ones() -> None:
+    """A drive action has no default for the firmware bug and learns nothing."""
+    limits = RotationLimits((-127, 127), workaround=False)
+
+    assert limits.default == {}
+    assert limits.range == (-127, 127)
+
+
+@pytest.mark.parametrize("limit", [float("nan"), float("inf"), -float("inf")])
+async def test_rotation_range_must_be_a_finite_number(
+    make_control: ControlFactory, gateway: FakeGateway, limit: float
+) -> None:
+    """A limit that is no finite number is refused and nothing changes."""
+    action = await rotate_action(make_control, gateway, slat_config())
+
+    with pytest.raises(ValueError, match="finite"):
+        await action.set_rotation_range(minimum=-60, maximum=limit)
+
+    assert action.rotation_range == (-75, 75)
 
 
 @pytest.mark.parametrize(
