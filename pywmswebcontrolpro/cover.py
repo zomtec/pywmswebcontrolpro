@@ -68,6 +68,14 @@ class Cover:
         return self._rotation
 
     @property
+    def can_stop(self) -> bool:
+        """Return True if the destination has a stop command."""
+        return self._dest.hasAction(
+            WMS_WebControl_pro_API_actionDescription.ManualCommand,
+            WMS_WebControl_pro_API_actionType.Stop,
+        )
+
+    @property
     def model(self) -> CoverModel:
         """Return the movement model of the drive."""
         return self._drive.model
@@ -160,6 +168,8 @@ class Cover:
         """Stop the drive, the rotation and the other drive of the destination.
 
         The hub has one stop for all of them, the models of all covers freeze.
+        Raises NotImplementedError if the destination has no stop command,
+        see can_stop.
         """
         action = self._dest.action(
             WMS_WebControl_pro_API_actionDescription.ManualCommand,

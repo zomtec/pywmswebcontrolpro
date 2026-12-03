@@ -15,7 +15,41 @@ project's contributors; see the git history for details. The license text is in
 
 ## Example usage
 
-See the main section in `pywmswebcontrolpro/webcontrol.py`.
+```python
+import asyncio
+
+from aiohttp import ClientSession
+
+from pywmswebcontrolpro.const import WMS_WebControl_pro_API_actionDescription
+from pywmswebcontrolpro.webcontrol import WebControlPro
+
+
+async def main() -> None:
+    async with ClientSession() as session:
+        hub = WebControlPro("webcontrol", session, persist="wms-data")
+        print("Ping:", await hub.ping())
+        await hub.refresh()
+
+        for dest in hub.dests.values():
+            outcome = await dest.refresh()
+            print(dest.room, dest, dest.animationType.name, outcome.result.value)
+
+        blind = hub.dest("Blind").cover(
+            WMS_WebControl_pro_API_actionDescription.SlatDrive
+        )
+        delay = await blind.move(50, rotation=0)
+        print("Check the blind in", delay, "seconds")
+
+        await hub.dest("Light").light().turn_on()
+
+        for scene in hub.scenes.values():
+            print(scene.room, scene)
+
+
+asyncio.run(main())
+```
+
+`WebControlPro.diag()` returns everything the client knows, for example for a bug report.
 
 ## Status refresh
 
@@ -144,8 +178,10 @@ is restored from the file and marked as `restored` until a measurement arrives.
 The library uses the values of the hub only: the percentage of a drive is 0 open and
 100 closed, the rotation of slats is in whole degrees, 0 is horizontal. Scales of a
 user interface, for example the position and tilt of Home Assistant, are converted by
-the application. Call `Action.sync()` after commands and
-measurements to store changes; `Destination.refresh` does it as well.
+the application. The commands of `Cover`, `Cover.apply_measurement` and the setters
+of the settings store their changes themselves. `Destination.refresh` stores after a
+status that it took over, for example a learned rotation limit. Code that changes the
+model of an action directly calls `Action.sync()` afterwards.
 
 ## Rotation limits of slat drives (firmware bug)
 
@@ -215,7 +251,9 @@ with commands that keep the two together:
 - A new drive while a drive with a rotation runs takes that rotation along.
 - `move(percentage, rotation)` sends both in one command.
 - `stop()` stops drive and rotation, the hub has one stop command for both. Nothing that
-  was sent before is repeated after a stop.
+  was sent before is repeated after a stop. A destination without a stop command raises
+  `NotImplementedError`, `can_stop` tells beforehand. Whether such destinations exist is
+  not known.
 - Commands of one destination wait for each other, so the second of two commands that
   arrive together sees the result of the first.
 

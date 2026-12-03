@@ -17,6 +17,7 @@ from pywmswebcontrolpro.refresh import (
     RefreshStats,
     StaleChange,
 )
+from pywmswebcontrolpro.store import HubStore
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import (
@@ -56,6 +57,36 @@ async def test_single_request_result(
     assert gateway.status_requests == 1
     assert getattr(dest.stats, result.value) == 1
     assert dest.stats.last_result is result
+
+
+@pytest.mark.parametrize(
+    ("answer", "flushes"),
+    [
+        (status_ok(), 1),
+        (STATUS_BUSY, 0),
+        (STATUS_EMPTY, 0),
+        (TimeoutError(), 0),
+    ],
+)
+async def test_only_a_status_with_values_is_stored(
+    dest: Destination,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: dict[str, Any] | Exception,
+    flushes: int,
+) -> None:
+    """A refresh writes nothing before the request and nothing without values."""
+    calls: list[None] = []
+
+    async def flush(self: HubStore) -> None:
+        calls.append(None)
+
+    monkeypatch.setattr(HubStore, "flush", flush)
+    gateway.status_answers = [answer]
+
+    await dest.refresh()
+
+    assert len(calls) == flushes
 
 
 async def test_default_does_not_retry_on_busy(

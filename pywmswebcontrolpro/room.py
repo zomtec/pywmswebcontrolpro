@@ -21,10 +21,10 @@ class Room:
         **kwargs: Any,
     ) -> None:
         self._control = control
-        self._id = id
+        self._id = int(id)
         self._name = name
-        self._destination_ids = destinations
-        self._scene_ids = scenes
+        self._destination_ids = [int(dest_id) for dest_id in destinations]
+        self._scene_ids = [int(scene_id) for scene_id in scenes]
 
     def __str__(self) -> str:
         return self.name

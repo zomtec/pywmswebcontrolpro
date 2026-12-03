@@ -20,7 +20,7 @@ class Scene:
         self, control: WebControlPro, id: int, names: list[str], **kwargs: Any
     ) -> None:
         self._control = control
-        self._id = id
+        self._id = int(id)
         self._names = names
 
     def __str__(self) -> str:

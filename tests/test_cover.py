@@ -387,6 +387,30 @@ async def test_rotation_after_a_stop_is_sent_alone(
     assert commands(gateway)[-1] == [rotate(0)]
 
 
+@pytest.mark.parametrize(
+    ("dest_id", "description", "can_stop"),
+    [
+        (SLAT_DEST_ID, ACTION_DESC.SlatDrive, True),
+        (DEST_ID, ACTION_DESC.RollerShutterBlindDrive, False),
+    ],
+)
+async def test_cover_tells_whether_it_can_stop(
+    control: WebControlPro, dest_id: int, description: ACTION_DESC, can_stop: bool
+) -> None:
+    assert control.dests[dest_id].cover(description).can_stop is can_stop
+
+
+async def test_stop_without_a_stop_command_sends_nothing(
+    control: WebControlPro, gateway: FakeGateway
+) -> None:
+    cover = control.dests[DEST_ID].cover(ACTION_DESC.RollerShutterBlindDrive)
+
+    with pytest.raises(NotImplementedError):
+        await cover.stop()
+
+    assert commands(gateway) == []
+
+
 async def test_rejected_combined_command_keeps_the_running_drive(
     cover: Cover, gateway: FakeGateway, clock: Clock
 ) -> None:

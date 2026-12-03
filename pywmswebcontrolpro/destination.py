@@ -124,9 +124,9 @@ class Destination:
         return changed
 
     @property
-    def actions(self) -> dict[int, Action]:
+    def actions(self) -> Mapping[int, Action]:
         """Return the actions of the destination by id."""
-        return self._actions
+        return MappingProxyType(self._actions)
 
     @property
     def animationType(self) -> WMS_WebControl_pro_API_animationType:
@@ -216,7 +216,8 @@ class Destination:
             if outcome.outdated
             else f"follow-up {outcome.follow_up}, {self._follow_ups} in a row",
         )
-        await self.sync()
+        if outcome and not outcome.outdated:
+            await self.sync()
         return outcome
 
     def _start_command(self) -> None:
