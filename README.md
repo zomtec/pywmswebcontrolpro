@@ -322,15 +322,17 @@ behaviour differs.
 One motor drives a slat drive and turns its slats. As a drive starts, the slats turn to
 the minimum rotation when the cover drives up and to the maximum when it drives down,
 while the cover drives; the travel times include this turn. After the target the hub
-turns the slats to the rotation sent with the drive; without one they stay at the
-rotation of the direction. A rotation alone turns the slats in the same way. Like in the device settings of the hub, the rotation action
-has a turn time for each direction over the whole rotation range: `OPEN` for a turn to
-the minimum rotation, `CLOSE` for a turn to the maximum (`Action.settings.turn_time`,
-1.6 seconds each by default, `Action.set_turn_time` changes one, 0 turns at once). A
-turn takes the time of its direction in proportion to the angle, from an unknown
-rotation the longer of the two full turn times. Measurements are ignored until the
-whole movement has ended, and the settle poll follows 2 seconds after it, so it does
-not catch slats that still turn. A stop leaves percentage and rotation where they are.
+turns the slats to the rotation sent with the drive; without one it turns them back to
+the rotation they had before the drive, also after drives changed while running. A
+rotation alone turns the slats in the same way. Like in the device settings of the hub,
+the rotation action has a turn time for each direction over the whole rotation range:
+`OPEN` for a turn to the minimum rotation, `CLOSE` for a turn to the maximum
+(`Action.settings.turn_time`, 1.6 seconds each by default, `Action.set_turn_time`
+changes one, 0 turns at once). A turn takes the time of its direction in proportion to
+the angle, from an unknown rotation the longer of the two full turn times. Measurements
+are ignored until the whole movement has ended, and the settle poll follows 2 seconds
+after it, so it does not catch slats that still turn. A stop leaves percentage and
+rotation where they are.
 
 ## Light and load commands
 

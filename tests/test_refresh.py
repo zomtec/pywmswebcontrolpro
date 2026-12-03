@@ -391,8 +391,6 @@ async def test_last_duration_excludes_the_request_spacing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The pause before a request does not count as answer time of the hub."""
-    control = make_control(request_spacing=60)
-    await control.refresh()
     clock = [1000.0]
 
     async def fake_sleep(delay: float) -> None:
@@ -402,6 +400,9 @@ async def test_last_duration_excludes_the_request_spacing(
     monkeypatch.setattr(
         "pywmswebcontrolpro.webcontrol.time.monotonic", lambda: clock[0]
     )
+    # Created on the fake clock, the real one can be far ahead of it.
+    control = make_control(request_spacing=60)
+    await control.refresh()
     gateway.status_answers = [status_ok(), status_ok()]
     await control.dests[7].refresh()
 
