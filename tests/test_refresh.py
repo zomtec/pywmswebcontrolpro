@@ -23,6 +23,7 @@ from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import (
     ACTION_ID,
+    CONFIG,
     DEST_ID,
     STATUS_BUSY,
     STATUS_EMPTY,
@@ -387,6 +388,150 @@ async def test_status_request_is_skipped_without_a_second_wait(
     assert outcome.result is RefreshResult.SKIPPED
     assert fake_time.sleeps == [10.0]
     assert gateway.status_requests == 1
+
+
+OTHER_DEST_ID = 8
+# The fake_time fixture replaces asyncio.sleep, this one still yields to tasks.
+_yield = asyncio.sleep
+
+
+async def run_tasks() -> None:
+    """Let the started tasks run until they block."""
+    for _ in range(10):
+        await _yield(0)
+
+
+@pytest.fixture
+async def two_dests(
+    make_control: Callable[..., WebControlPro],
+    gateway: FakeGateway,
+    fake_time: FakeTime,
+) -> tuple[Destination, Destination]:
+    """Return two destinations of a client with a command spacing of 2 s."""
+    other = CONFIG["destinations"][0] | {"id": OTHER_DEST_ID, "names": ["Other"]}
+    gateway.config = CONFIG | {"destinations": [*CONFIG["destinations"], other]}
+    control = make_control(command_spacing=2.0)
+    await control.refresh()
+    fake_time.now += 10
+    return control.dests[DEST_ID], control.dests[OTHER_DEST_ID]
+
+
+def command(dest: Destination) -> Awaitable[Any]:
+    """Return a command that drives the destination."""
+    drive = WMS_WebControl_pro_API_actionDescription.RollerShutterBlindDrive
+    return dest.action(drive)(percentage=50)
+
+
+def sent(gateway: FakeGateway) -> list[str]:
+    """Return the commands sent after the configuration."""
+    return [r["command"] for r in gateway.requests[1:]]
+
+
+async def test_status_request_waiting_for_a_running_command_keeps_the_spacing(
+    two_dests: tuple[Destination, Destination],
+    gateway: FakeGateway,
+    fake_time: FakeTime,
+) -> None:
+    """The spacing counts from the answer to the command the request waited for."""
+    dest, other = two_dests
+    gateway.status_answers = [status_ok()]
+    gateway.command_gate = asyncio.Event()
+    running = asyncio.create_task(command(other))
+    await run_tasks()
+    poll = asyncio.create_task(dest.refresh())
+    await run_tasks()
+    fake_time.now += 0.1
+
+    gateway.command_gate.set()
+    await running
+    outcome = await poll
+
+    assert outcome.result is RefreshResult.OK
+    assert fake_time.sleeps == [2.0]
+    assert sent(gateway) == ["action", "getStatus"]
+
+
+async def test_command_during_the_wait_moves_the_status_request_back(
+    two_dests: tuple[Destination, Destination],
+    gateway: FakeGateway,
+    fake_time: FakeTime,
+) -> None:
+    """A command that still runs when the wait ends starts a new wait."""
+    dest, other = two_dests
+    gateway.status_answers = [status_ok()]
+    await command(other)
+    gate = gateway.command_gate = asyncio.Event()
+    running: list[asyncio.Task[Any]] = []
+
+    async def start_command() -> None:
+        running.append(asyncio.create_task(command(other)))
+        await run_tasks()
+
+    fake_time.during_sleep = start_command
+    poll = asyncio.create_task(dest.refresh())
+    await run_tasks()
+
+    gate.set()
+    await poll
+
+    assert running[0].done()
+    assert fake_time.sleeps == [2.0, 2.0]
+    assert sent(gateway) == ["action", "action", "getStatus"]
+
+
+async def test_command_does_not_wait_for_a_waiting_status_request(
+    two_dests: tuple[Destination, Destination],
+    gateway: FakeGateway,
+    fake_time: FakeTime,
+) -> None:
+    """A command queued behind the status request is sent before it."""
+    dest, other = two_dests
+    gateway.status_answers = [status_ok()]
+    gate = gateway.command_gate = asyncio.Event()
+    first = asyncio.create_task(command(other))
+    await run_tasks()
+    poll = asyncio.create_task(dest.refresh())
+    await run_tasks()
+    second = asyncio.create_task(command(other))
+    await run_tasks()
+    sent_in_wait: list[str] = []
+
+    async def look() -> None:
+        await run_tasks()
+        sent_in_wait.extend(sent(gateway))
+
+    fake_time.during_sleep = look
+
+    gate.set()
+    await asyncio.gather(first, second, poll)
+
+    assert sent_in_wait == ["action", "action"]
+    assert sent(gateway) == ["action", "action", "getStatus"]
+
+
+async def test_status_request_waiting_for_the_hub_is_shared_and_skipped(
+    two_dests: tuple[Destination, Destination],
+    gateway: FakeGateway,
+    fake_time: FakeTime,
+) -> None:
+    """A command of the destination skips the request that waits for another one."""
+    dest, other = two_dests
+    gate = gateway.command_gate = asyncio.Event()
+    first = asyncio.create_task(command(other))
+    await run_tasks()
+    poll = asyncio.create_task(dest.refresh())
+    joined = asyncio.create_task(dest.refresh())
+    await run_tasks()
+    move = asyncio.create_task(dest.covers[ACTION_ID].move(40))
+    await run_tasks()
+
+    gate.set()
+    await asyncio.gather(first, move)
+
+    assert (await poll).result is RefreshResult.SKIPPED
+    assert await joined is await poll
+    assert fake_time.sleeps == []
+    assert sent(gateway) == ["action", "action"]
 
 
 @pytest.mark.parametrize(
