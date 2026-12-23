@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0rc1
 
 Breaking changes:
 
