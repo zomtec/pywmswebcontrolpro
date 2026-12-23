@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Breaking changes:
+
+- `Cover.move()` raises `ValueError` for a percentage outside 0 to 100. Up to 0.11.0
+  the value was sent to the hub.
+- A cancelled command, or the last cancelled `refresh()` of a request at the hub, ends
+  only after the hub answered, up to 5 seconds later. A shorter `asyncio.timeout`
+  around the call therefore takes effect later.
+
 Added:
 
 - `Destination.blocking`, `Destination.heartbeat_error` and `Destination.fault` show the
@@ -11,6 +19,8 @@ Added:
 - A reported fault is checked again sooner: `RefreshOutcome.follow_up` is 60, 300 and
   900 seconds (`FAULT_FOLLOW_UP_DELAYS`), also when such a check fails, for example
   with radio busy. After these three the regular requests go on alone.
+- `RotationLimits.is_range()` tells whether reported limits are a range, and
+  `RotationLimits.update_reported()` takes over new limits of the hub.
 - The package metadata links to the repository and the changelog, so PyPI shows
   them as project links.
 
@@ -24,9 +34,8 @@ Changed:
 
 Fixed:
 
-- `Cover.move()` raises `ValueError` for a percentage outside 0 to 100 instead of
-  sending it to the hub, and `Cover.move()` and `Cover.set_rotation()` raise it for a
-  rotation that is no finite number. The rotation limits are not checked, as before.
+- `Cover.move()` and `Cover.set_rotation()` raise `ValueError` for a rotation that is
+  no finite number. The rotation limits are not checked, as before.
 - `Cover` and `Light` round a half up, like `SlatRotation` and measured values, instead
   of to the even number: a rotation of 0.5 is sent as 1 instead of 0, a percentage of
   50.5 as 51 instead of 50. Whole numbers are not affected.
