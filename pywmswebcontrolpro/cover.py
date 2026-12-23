@@ -12,7 +12,6 @@ of the other, so the running drive is sent again with it, and the stop of the
 destination stops both.
 """
 
-import asyncio
 import logging
 import math
 from time import monotonic
@@ -72,11 +71,9 @@ class Cover:
         self._dest = dest
         self._drive = drive
         self._rotation = rotation
-        self._lock: asyncio.Lock = dest._command_lock
         self._store = dest._control._store
         self._model = CoverModel()
         self._restore(self._store.state(dest.id, drive.id))
-        self._stopped_at: float | None = None
         # Target of the last drive and the end of its movement in the model.
         self._sent_drive: tuple[float, float] | None = None
         # The rotation the user sent and the end of its turn in the model.
@@ -171,7 +168,8 @@ class Cover:
         the motor turns the slats back to the rotation before the drive. A
         rotation for a drive without slats raises NotImplementedError.
         """
-        async with self._lock:
+
+        async def command() -> float:
             turn: int | None = None
             remember = False
             if rotation is not None:
@@ -180,6 +178,8 @@ class Cover:
             elif self._rotation is not None:
                 turn = self._rotation_for_move(percentage)
             return await self._move(percentage, turn, remember)
+
+        return await self._dest._run_command(command)
 
     async def open(self) -> float:
         """Open the cover, drive to 0 %."""
@@ -213,11 +213,12 @@ class Cover:
             WMS_WebControl_pro_API_actionDescription.ManualCommand,
             WMS_WebControl_pro_API_actionType.Stop,
         )
-        async with self._lock:
-            now = monotonic()
+
+        async def command() -> float:
+            stopped_at = self._dest._stopped_at
             if (
-                self._stopped_at is not None
-                and now - self._stopped_at <= STOP_REPEAT_WINDOW
+                stopped_at is not None
+                and monotonic() - stopped_at <= STOP_REPEAT_WINDOW
             ):
                 _LOGGER.debug("%s: stop just sent, not sent again", self)
                 return self.model.settings.settle_after_stop
@@ -226,13 +227,13 @@ class Cover:
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
             now = monotonic()
+            self._dest._stopped_at = now
             for cover in self._dest._covers.values():
-                cover._stopped_at = now
-                cover.model.stop(now)
-                cover._forget_commands()
-                _LOGGER.debug("%s: stopped, %r", cover, cover.model)
+                cover._halt(now)
             await self._dest.sync()
             return self.model.settings.settle_after_stop
+
+        return await self._dest._run_command(command)
 
     async def sync(self) -> None:
         """Store the state of the model.
@@ -327,7 +328,8 @@ class Cover:
         return delay
 
     async def _turn(self, rotation: int) -> float:
-        async with self._lock:
+
+        async def command() -> float:
             target = self.drive_target
             if target is not None and self._drive_running(monotonic()):
                 return await self._move(target, rotation, True)
@@ -342,6 +344,8 @@ class Cover:
             await self.sync()
             return delay
 
+        return await self._dest._run_command(command)
+
     async def _send(self, percentage: float | None, rotation: int | None) -> None:
         actions = ActionList(self._dest._control)
         if percentage is not None:
@@ -349,8 +353,8 @@ class Cover:
         if rotation is not None:
             actions += self._require_rotation().prep(rotation=rotation)
         now = monotonic()
+        self._dest._stopped_at = None
         for cover in self._dest._covers.values():
-            cover._stopped_at = None
             if cover is not self and (target := cover._running_drive(now)) is not None:
                 _LOGGER.debug("%s: running drive to %s sent again", cover, target)
                 actions += cover.drive.prep(percentage=round(target))
@@ -364,9 +368,12 @@ class Cover:
             return None
         return target
 
-    def _forget_commands(self) -> None:
+    def _halt(self, now: float) -> None:
+        """Freeze the model, the stop of the destination ends all commands."""
+        self.model.stop(now)
         self._sent_drive = None
         self._sent_rotation = None
+        _LOGGER.debug("%s: stopped, %r", self, self.model)
 
     def _movement_end(self, now: float) -> float:
         """Return the end of the movement that a command just started, now if none."""
