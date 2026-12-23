@@ -11,13 +11,16 @@ maintainers = [
     { name = "zomtec" }
 ]
 readme = "README.md"
-repository = "https://github.com/zomtec/pywmswebcontrolpro"
 keywords = ["warema", "wms", "webcontrol"]
 requires-python = ">=3.14"
 dependencies = [
     "aiofiles>=24.1.0",
     "aiohttp>=3.14.1",
 ]
+
+[project.urls]
+Repository = "https://github.com/zomtec/pywmswebcontrolpro"
+Changelog = "https://github.com/zomtec/pywmswebcontrolpro/blob/master/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["pywmswebcontrolpro"]
