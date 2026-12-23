@@ -165,6 +165,18 @@ All errors of the library derive from `WebControlProError`
 reports them as result `error`. Fields and enumeration values that a newer firmware
 adds are accepted, an unknown value becomes `Unknown`.
 
+### Cancelled commands
+
+The commands of `Cover`, `Light`, `Load`, `SlatRotation` and `Destination.identify()`
+of one destination are sent one after the other. A caller that is cancelled while its
+command still waits for the commands and requests before it stops it, nothing is sent.
+Once the command goes to the hub, the hub may have it even without an answer, so
+sending, the model and the stored state run to the end. The caller then gets its
+`asyncio.CancelledError`, at most the 5 seconds of the request timeout later, and finds
+the cover model and the state already up to date. An error of such a command is logged
+as a warning. A cancelled caller gets no delay for the status request: request it
+yourself, for a cover after the movement of `Cover.model.movement_end`.
+
 ## Security
 
 The gateway offers its API only over HTTP without authentication, so the library

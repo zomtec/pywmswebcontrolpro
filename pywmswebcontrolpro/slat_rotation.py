@@ -1,6 +1,5 @@
 """Commands of slats that only turn, a destination without a slat drive."""
 
-import asyncio
 import logging
 import math
 from typing import TYPE_CHECKING
@@ -38,7 +37,6 @@ class SlatRotation:
         """Create the commands, see Destination.slat_rotation."""
         self._dest = dest
         self._rotation = rotation
-        self._lock: asyncio.Lock = dest._command_lock
 
     def __str__(self) -> str:
         """Return the destination and the action for logs."""
@@ -63,7 +61,8 @@ class SlatRotation:
         if not math.isfinite(rotation):
             raise ValueError(f"Rotation must be a finite number: {rotation}")
         value = math.floor(rotation + 0.5)
-        async with self._lock:
+
+        async def command() -> float:
             self._dest._start_command()
             await self._rotation.prep(**{ROTATION: value})(
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
@@ -73,3 +72,5 @@ class SlatRotation:
                 "%s: turn to %s, poll in %.1f s", self, value, SETTLE_AFTER_ROTATION
             )
             return SETTLE_AFTER_ROTATION
+
+        return await self._dest._run_command(command)

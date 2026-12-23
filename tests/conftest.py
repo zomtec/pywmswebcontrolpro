@@ -119,6 +119,7 @@ class FakeRequest:
     async def __aenter__(self) -> FakeResponse:
         if self._gateway is not None:
             self._gateway.in_flight += 1
+            self._gateway.received.set()
             self._gateway.most_in_flight = max(
                 self._gateway.most_in_flight, self._gateway.in_flight
             )
@@ -154,6 +155,8 @@ class FakeGateway:
         # Requests the gateway works on at the same time, and the most of them.
         self.in_flight = 0
         self.most_in_flight = 0
+        # Set when the gateway gets a command or a status request.
+        self.received = asyncio.Event()
 
     def post(self, url: str, json: dict[str, Any], timeout: int) -> FakeRequest:
         """Answer one request of the library."""
