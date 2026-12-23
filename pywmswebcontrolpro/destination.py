@@ -70,6 +70,8 @@ class _StatusRequest:
     callers: int = 0
     # While True, the answer of the hub is still taken over after a cancel.
     at_hub: bool = False
+    # Set once every caller cancelled, a busy answer is not retried then.
+    abandoned: bool = False
     task: asyncio.Task[RefreshOutcome] = field(init=False)
 
 
@@ -238,7 +240,7 @@ class Destination:
         gets the outcome or the error of that request instead of sending its own.
 
         A cancelled caller leaves the request to the others. The last one
-        cancels a request that still waits to be sent. A request at the hub runs
+        cancels a request or retry that still waits to be sent. A request at the hub runs
         to the end, so its answer is taken over and stored, and only then that
         caller gets its CancelledError.
         """
@@ -272,6 +274,7 @@ class Destination:
     async def _abandon(self, request: _StatusRequest) -> None:
         """End a status request that all its callers cancelled."""
         task = request.task
+        request.abandoned = True
         if not request.at_hub:
             # A refresh before the task has ended must not join it.
             self._sent(request)
@@ -445,6 +448,8 @@ class Destination:
                 break
             if attempt < retries:
                 request.at_hub = False
+                if request.abandoned:
+                    return RefreshResult.BUSY, {}, duration, commands
                 await asyncio.sleep(self._control.retry_delay)
         else:
             return RefreshResult.BUSY, {}, duration, commands

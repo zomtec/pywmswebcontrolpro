@@ -240,3 +240,21 @@ async def test_error_after_all_callers_were_cancelled_is_logged(
     await blocker
 
     assert "failed after its callers were cancelled" in caplog.text
+
+
+@pytest.mark.usefixtures("task_factory")
+@pytest.mark.parametrize("retries", [1, 2])
+async def test_cancel_at_the_hub_stops_the_retries(
+    dests: tuple[Destination, Destination], gateway: FakeGateway, retries: int
+) -> None:
+    """A busy answer is counted, but not asked again when nobody waits."""
+    dest = dests[0]
+    gateway.status_delay = 0.01
+    gateway.status_answers = [STATUS_BUSY] * (retries + 1)
+    task = asyncio.create_task(dest.refresh(retries=retries))
+    await gateway.received.wait()
+
+    await cancel(task)
+
+    assert gateway.status_requests == 1
+    assert dest.stats.last_result is RefreshResult.BUSY
