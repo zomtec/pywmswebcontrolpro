@@ -1,6 +1,5 @@
 """Commands of a destination that is switched on and off, a light or a load."""
 
-import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -36,7 +35,6 @@ class SwitchedDevice:
         """Create the commands, see Destination.light and Destination.load."""
         self._dest = dest
         self._switch = switch
-        self._lock: asyncio.Lock = dest._command_lock
 
     def __str__(self) -> str:
         """Return the destination and the switch for logs."""
@@ -63,7 +61,8 @@ class SwitchedDevice:
 
     async def _send(self, action: Action, values: dict[str, Any], *, on: bool) -> float:
         """Send values to an action and take them and the switch state over."""
-        async with self._lock:
+
+        async def command() -> float:
             self._dest._start_command()
             await action.prep(**values)(
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
@@ -78,3 +77,5 @@ class SwitchedDevice:
                 SETTLE_AFTER_SWITCH,
             )
             return SETTLE_AFTER_SWITCH
+
+        return await self._dest._run_command(command)

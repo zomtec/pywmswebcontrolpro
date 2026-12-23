@@ -12,6 +12,7 @@ from typing import Any
 
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 
+from .action import ON_SEND
 from .const import (
     WMS_WebControl_pro_API_command_action,
     WMS_WebControl_pro_API_command_getConfiguration,
@@ -138,6 +139,8 @@ class WebControlPro:
             "source": WMS_WebControl_pro_API_source,
         }
         data.update(kwargs)
+        if command in _RADIO_COMMANDS and (on_send := ON_SEND.get()) is not None:
+            on_send()
         _LOGGER.debug("Request to %s: %s", self._host, data)
         started = time.monotonic()
         try:

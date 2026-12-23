@@ -1,13 +1,14 @@
 """A destination of the gateway, for example a drive, a light or a load."""
 
 import asyncio
+import contextlib
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from .action import Action
+from .action import ON_SEND, Action
 from .const import (
     WMS_WebControl_pro_API_actionDescription,
     WMS_WebControl_pro_API_actionType,
@@ -87,6 +88,8 @@ class Destination:
         # The hub runs only the last command of a destination, its commands
         # are sent one after the other.
         self._command_lock = asyncio.Lock()
+        # When the last stop was accepted, None after a later drive or turn.
+        self._stopped_at: float | None = None
         # Counts the commands, a status requested before one is not taken over.
         self._commands = 0
         self._follow_ups = 0
@@ -291,6 +294,44 @@ class Destination:
         self._follow_ups = 0
         # A waiting request is skipped, a refresh after the command sends its own.
         self._waiting = None
+
+    async def _run_command[T](self, command: Callable[[], Coroutine[Any, Any, T]]) -> T:
+        """Run one command of a facade after the ones before it.
+
+        A caller cancelled while the command waits to be sent stops it. Once it
+        goes to the hub, sending, taking over the state and storing it run to
+        the end, and only then the caller gets its CancelledError.
+        """
+        sent = False
+
+        def sending() -> None:
+            nonlocal sent
+            sent = True
+
+        async def run() -> T:
+            ON_SEND.set(sending)
+            return await command()
+
+        async with self._command_lock:
+            task = asyncio.create_task(run())
+            try:
+                # Unlike awaiting the task, this leaves it running on cancel.
+                await asyncio.wait((task,))
+            except asyncio.CancelledError:
+                if not sent:
+                    task.cancel()
+                while not task.done():
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await asyncio.wait((task,))
+                if not task.cancelled() and (err := task.exception()) is not None:
+                    _LOGGER.warning(
+                        "Command of %s (%s) failed after its caller was cancelled: %r",
+                        self,
+                        self._id,
+                        err,
+                    )
+                raise
+            return task.result()
 
     def _take_over(self, values: dict[int, dict[str, Any]]) -> dict[int, Measurement]:
         """Hand the values to the actions and the drives, by drive action id."""
@@ -531,9 +572,12 @@ class Destination:
         NotImplementedError if the destination has no identify action.
         """
         action = self.action(WMS_WebControl_pro_API_actionDescription.Identify)
-        async with self._command_lock:
+
+        async def send() -> None:
             self._start_command()
             await action.prep()()
+
+        await self._run_command(send)
 
     def diag(self) -> dict[str, Any]:
         """Return the destination for the diagnostics."""

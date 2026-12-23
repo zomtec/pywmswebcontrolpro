@@ -1,7 +1,8 @@
 """An action of a destination with its stored settings."""
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from dataclasses import asdict, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -27,6 +28,10 @@ __all__ = [
     "Action",
     "ActionList",
 ]
+
+# Called right before a command of a facade goes to the hub, from then on a
+# cancelled caller no longer stops it.
+ON_SEND: ContextVar[Callable[[], None] | None] = ContextVar("on_send", default=None)
 
 
 class ActionList(list[dict[str, Any]]):
