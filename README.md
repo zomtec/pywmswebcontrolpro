@@ -93,7 +93,8 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   `Light.brightness`, `Load.is_on` and `SlatRotation.rotation` show them. The measured percentage and rotation go to the
   movement model of every drive of the destination, also when the application never
   asked for its cover. A model ignores them while it calculates a drive (see "Cover
-  commands" below).
+  commands" below). The commands of a `Cover` change the model, not `Action.values`, so
+  show the percentage and rotation of a drive from `Cover.model`.
 - `RefreshOutcome.measurements` tells by drive action id how each cover took its values
   over (`Measurement.applied`, `Measurement.deviation` from the known percentage by
   more than `TravelSettings.percentage_tolerance`). A cover without a valid value in
