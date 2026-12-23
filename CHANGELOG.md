@@ -7,6 +7,9 @@
 
 Fixes:
 
+- The `NotImplementedError` of `Destination.action` names the description and type that
+  were searched for. It showed `*` for `AwningDrive` and `Percentage`, which have the
+  value 0.
 - A room that names a destination or a scene which the gateway does not deliver no
   longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
   so the diagnostics work. The two properties leave such an id out, `diag()` lists it

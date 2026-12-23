@@ -497,10 +497,9 @@ class Destination:
                 actionType is None or actionType == action.actionType
             ):
                 return action
-        description = actionDescription.name if actionDescription else "*"
-        type_name = actionType.name if actionType else "*"
+        type_name = "*" if actionType is None else actionType.name
         raise NotImplementedError(
-            f"Failed to find action with description {description} "
+            f"Failed to find action with description {actionDescription.name} "
             f"and type {type_name} in {self} ({self._id})"
         )
 
