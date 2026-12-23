@@ -4,6 +4,8 @@
 
 - The package metadata links to the repository and the changelog, so PyPI shows
   them as project links.
+- The documentation of `Action.values` no longer says that every accepted command
+  changes them: the commands of a `Cover` only change `Cover.model`.
 
 Fixes:
 
