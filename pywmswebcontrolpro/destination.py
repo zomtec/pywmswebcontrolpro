@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_REFRESH_RETRIES",
+    "FAULT_FOLLOW_UP_DELAYS",
     "FOLLOW_UP_DELAY",
     "MAX_FOLLOW_UPS",
     "Destination",
@@ -49,6 +50,10 @@ DEFAULT_REFRESH_RETRIES = 0
 # after this delay until two results match, at most MAX_FOLLOW_UPS times.
 FOLLOW_UP_DELAY = 30.0
 MAX_FOLLOW_UPS = 3
+
+# A reported fault is checked sooner than by the regular requests, but only a
+# few times as radio time is scarce.
+FAULT_FOLLOW_UP_DELAYS = (60.0, 300.0, 900.0)
 
 # Drive actions that get a cover, a dimming action is a percentage as well.
 _DRIVES = (
@@ -93,6 +98,7 @@ class Destination:
         # Counts the commands, a status requested before one is not taken over.
         self._commands = 0
         self._follow_ups = 0
+        self._fault_follow_ups = 0
         # The outcome of a status request that waits for the other requests.
         # A refresh meanwhile takes it, its answer is newer than the call.
         self._waiting: asyncio.Future[RefreshOutcome] | None = None
@@ -166,9 +172,39 @@ class Destination:
         return None
 
     @property
+    def blocking(self) -> bool | None:
+        """Return True if the last report says the drive is blocked.
+
+        None if no status has reported it yet.
+        """
+        return None if self._blocking is None else bool(self._blocking)
+
+    @property
+    def heartbeat_error(self) -> bool | None:
+        """Return True if the last report says the device misses its heartbeat.
+
+        None if no status has reported it yet.
+        """
+        return None if self._heartbeatError is None else bool(self._heartbeatError)
+
+    @property
+    def fault(self) -> bool | None:
+        """Return True while a blocked drive or a heartbeat error is reported.
+
+        Only a status changes it, neither a command nor a failed request.
+        None if no status has reported either of them yet.
+        """
+        if self.blocking is None and self.heartbeat_error is None:
+            return None
+        return bool(self.blocking or self.heartbeat_error)
+
+    @property
     def available(self) -> bool:
-        """Return False while the gateway reports an error or a blocked drive."""
-        return not (self._heartbeatError or self._blocking)
+        """Return False while a fault is reported, see fault.
+
+        Commands are sent regardless, do not use it to lock out operation.
+        """
+        return not self.fault
 
     @property
     def status(self) -> Mapping[str, Any]:
@@ -262,16 +298,23 @@ class Destination:
         self._record(result, cause, duration)
         if result is not RefreshResult.OK:
             self._follow_ups = 0
-            outcome = RefreshOutcome(result)
+            # After a command its own request goes on with the checks.
+            outcome = RefreshOutcome(
+                result,
+                follow_up=self._fault_follow_up()
+                if self._commands == commands
+                else None,
+            )
         elif self._commands != commands:
             outcome = RefreshOutcome(result, values, outdated=True)
         else:
             measurements = self._take_over(values)
+            delays = (self._follow_up(measurements), self._fault_follow_up())
             outcome = RefreshOutcome(
                 result,
                 values,
                 MappingProxyType(measurements),
-                follow_up=self._follow_up(measurements),
+                follow_up=min((d for d in delays if d is not None), default=None),
             )
         _LOGGER.debug(
             "Status of %s (%s), %s: %s %s, %s",
@@ -355,6 +398,15 @@ class Destination:
             return FOLLOW_UP_DELAY
         if applied or not measurements:
             self._follow_ups = 0
+        return None
+
+    def _fault_follow_up(self) -> float | None:
+        """Return the delay to check a reported fault again, None to leave it."""
+        if not self.fault:
+            self._fault_follow_ups = 0
+        elif self._fault_follow_ups < len(FAULT_FOLLOW_UP_DELAYS):
+            self._fault_follow_ups += 1
+            return FAULT_FOLLOW_UP_DELAYS[self._fault_follow_ups - 1]
         return None
 
     async def _request_status(
