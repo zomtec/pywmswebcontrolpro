@@ -293,3 +293,85 @@ async def test_slats_follow_learned_and_set_limits(
     await action.reset_rotation_range()
 
     assert action.closed_rotations == [75, -75]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [
+        ((-127, 127), (-80, 80), (-80, 80)),
+        ((-127, 127), (-127, 127), (-75, 75)),
+        ((-80, 80), (-127, 127), (-75, 75)),
+    ],
+)
+async def test_a_new_configuration_updates_the_limits(
+    make_control: ControlFactory,
+    gateway: FakeGateway,
+    before: tuple[int, int],
+    after: tuple[int, int],
+    expected: tuple[int, int],
+) -> None:
+    """A known action takes over the limits without a new client."""
+    gateway.config = slat_config(*before)
+    control = make_control()
+    await control.refresh()
+    action = control.dests[SLAT_DEST_ID].actions[ROTATE_ID]
+
+    gateway.config = slat_config(*after)
+    await control.refresh()
+
+    assert action.reported_rotation_range == after
+    assert action.rotation_range == expected
+    assert (action.config["minValue"], action.config["maxValue"]) == after
+
+
+async def test_set_and_learned_limits_stay_with_a_corrected_firmware(
+    make_control: ControlFactory, gateway: FakeGateway
+) -> None:
+    """Overwritten limits have priority until they are reset."""
+    gateway.config = slat_config()
+    control = make_control()
+    await control.refresh()
+    dest = control.dests[SLAT_DEST_ID]
+    action = dest.actions[ROTATE_ID]
+    gateway.status_answers.append(status_rotation(-90))
+    await dest.refresh()
+    await action.set_rotation_range(maximum=60)
+
+    gateway.config = slat_config(-80, 80)
+    await control.refresh()
+
+    assert action.rotation_range == (-90, 60)
+    await action.reset_rotation_range()
+    assert action.rotation_range == (-80, 80)
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {},
+        {"minValue": -80},
+        {"minValue": None, "maxValue": 80},
+        {"minValue": 80, "maxValue": -80},
+        {"minValue": 0, "maxValue": 0},
+        {"minValue": float("nan"), "maxValue": float("nan")},
+        {"minValue": float("-inf"), "maxValue": float("inf")},
+        {"minValue": False, "maxValue": True},
+    ],
+)
+async def test_unusable_limits_keep_the_known_ones(
+    make_control: ControlFactory, gateway: FakeGateway, limits: dict[str, Any]
+) -> None:
+    """Limits that are missing or no range do not replace the known ones."""
+    gateway.config = slat_config(-80, 80)
+    control = make_control()
+    await control.refresh()
+    action = control.dests[SLAT_DEST_ID].actions[ROTATE_ID]
+
+    config = slat_config()
+    rotate = config["destinations"][0]["actions"][1]
+    del rotate["minValue"], rotate["maxValue"]
+    rotate.update(limits)
+    gateway.config = config
+    await control.refresh()
+
+    assert action.rotation_range == (-80, 80)

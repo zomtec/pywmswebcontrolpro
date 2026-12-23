@@ -128,9 +128,24 @@ class RotationLimits:
         hub are used as reported. An overwrite that is no finite number is
         left out.
         """
+        self._workaround = workaround
+        self.update_reported(reported)
+        self._overwrites: dict[str, float] = {
+            name: value
+            for name, value in (overwrites or {}).items()
+            if name in (MIN_VALUE, MAX_VALUE) and _is_limit(value)
+        }
+
+    @staticmethod
+    def is_range(reported: tuple[Any, Any]) -> bool:
+        """Return True for two finite numbers, the minimum below the maximum."""
+        return all(map(_is_limit, reported)) and reported[0] < reported[1]
+
+    def update_reported(self, reported: tuple[Any, Any]) -> None:
+        """Take over the limits that the hub reports, overwrites keep priority."""
         self._reported = reported
         self._default: dict[str, float] = {}
-        if workaround and reported == (
+        if self._workaround and reported == (
             -ROTATION_LIMIT_REPORTED_BY_BUG,
             ROTATION_LIMIT_REPORTED_BY_BUG,
         ):
@@ -138,11 +153,6 @@ class RotationLimits:
                 MIN_VALUE: -ROTATION_LIMIT_DEFAULT,
                 MAX_VALUE: ROTATION_LIMIT_DEFAULT,
             }
-        self._overwrites: dict[str, float] = {
-            name: value
-            for name, value in (overwrites or {}).items()
-            if name in (MIN_VALUE, MAX_VALUE) and _is_limit(value)
-        }
 
     @property
     def reported(self) -> tuple[Any, Any]:

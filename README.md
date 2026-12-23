@@ -261,8 +261,22 @@ which `Action` uses for its limits:
 - A learned limit is stored as an overwrite too, so learned and set limits cannot be
   told apart. `Action.reset_rotation_range` removes both.
 
-The workaround ends by itself when a firmware reports other limits. It can be removed
-from the library once such a firmware is available.
+### After a firmware with correct limits
+
+The workaround ends by itself when a firmware reports other limits than -127 and 127:
+
+- The new limits apply with the next `WebControlPro.refresh()`, which reads the
+  configuration. A new client is not needed. `Action.reported_rotation_range` returns
+  them. Limits that are no range (missing, not finite or minimum not below maximum) are
+  ignored, the known ones stay.
+- Limits that were set or learned before still have priority, each of minimum and
+  maximum on its own. This also holds when the firmware reports a narrower range than
+  such a limit.
+- `Action.reset_rotation_range` removes them for one rotation action, from then on the
+  limits of the hub are used. Call it for every rotation action that had a limit set or
+  learned, `Action.diag()` lists these limits as `overwrites`.
+
+The workaround can be removed from the library once such a firmware is available.
 
 ## Open and closed slats
 
@@ -297,7 +311,9 @@ with commands that keep the two together:
   commands, `apply_measurement` stores a change at once. `Destination.refresh()`
   applies the measured values itself, `apply_measurement` is for values from elsewhere.
   The hub takes whole numbers, so the percentage and the rotation are rounded when they
-  are sent.
+  are sent, a half rounds up. A percentage outside 0 to 100 or a rotation that is no
+  finite number raises `ValueError`, nothing is sent then. The rotation limits are not
+  checked.
 - A command counts as running while the model drives the cover or turns the slats and
   up to 0.5 seconds after (travel or turn times that are a bit too short). Without a
   travel or turn time (0 seconds) it counts as running up to 0.5 seconds after the hub
@@ -371,8 +387,8 @@ load switch. Both raise `NotImplementedError` if the destination has no such swi
   accepted command, whichever came last, also when no status came through before, for
   example after a radio busy answer. They are None while neither is known. The
   brightness of a light without dimming is always None.
-- The hub takes whole numbers, so the brightness is rounded when it is sent. Dimming to
-  a brightness above 0 assumes the light on, to 0 off.
+- The hub takes whole numbers, so the brightness is rounded when it is sent, a half
+  rounds up. Dimming to a brightness above 0 assumes the light on, to 0 off.
 - Commands wait for the other commands of the destination, like the cover commands.
 
 ## Slats without a slat drive, identify and scenes

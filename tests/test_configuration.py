@@ -6,6 +6,10 @@ from typing import Any
 
 import pytest
 
+from pywmswebcontrolpro.const import (
+    WMS_WebControl_pro_API_actionDescription as ACTION_DESC,
+    WMS_WebControl_pro_API_actionType as ACTION_TYPE,
+)
 from pywmswebcontrolpro.exceptions import WebControlProResponseError
 from pywmswebcontrolpro.webcontrol import ConfigChanges, WebControlPro
 
@@ -94,3 +98,42 @@ async def test_refresh_with_broken_names_keeps_the_name(
         await control.refresh()
 
     assert control.dests[DEST_ID].name == name
+
+
+async def test_refresh_without_actions_of_a_known_destination_fails(
+    make_control: Callable[..., WebControlPro], gateway: FakeGateway
+) -> None:
+    """A configuration without the actions is not understood."""
+    control = make_control()
+    await control.refresh()
+    config = control.config
+    gateway.config = deepcopy(CONFIG)
+    del gateway.config["destinations"][0]["actions"]
+
+    with pytest.raises(WebControlProResponseError):
+        await control.refresh()
+
+    assert control.config == config
+
+
+@pytest.mark.parametrize(
+    ("action_type", "type_name"),
+    [
+        (ACTION_TYPE.Percentage, "Percentage"),
+        (ACTION_TYPE.Rotation, "Rotation"),
+        (None, "*"),
+    ],
+)
+async def test_missing_action_error_names_what_was_searched_for(
+    make_control: Callable[..., WebControlPro],
+    action_type: ACTION_TYPE | None,
+    type_name: str,
+) -> None:
+    """AwningDrive and Percentage have the value 0 and are named all the same."""
+    control = make_control()
+    await control.refresh()
+
+    with pytest.raises(NotImplementedError) as error:
+        control.dests[DEST_ID].action(ACTION_DESC.AwningDrive, action_type)
+
+    assert f"with description AwningDrive and type {type_name} in " in str(error.value)

@@ -59,6 +59,22 @@ def clamp_percent(value: float) -> float:
     return max(0.0, min(100.0, float(value)))
 
 
+def round_half_up(value: float) -> int:
+    """Return the whole number for the hub, a half rounds up."""
+    return math.floor(value + 0.5)
+
+
+def checked_rotation(rotation: float) -> int:
+    """Return the rotation of a command in whole degrees.
+
+    Raises ValueError for a rotation that is no finite number. The limits are
+    not checked, the hub reports wrong ones.
+    """
+    if not math.isfinite(rotation):
+        raise ValueError(f"Rotation must be a finite number: {rotation}")
+    return round_half_up(rotation)
+
+
 def valid_percentage(value: object) -> float | None:
     """Return a percentage of the hub, None if it is no number from 0 to 100."""
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -74,7 +90,7 @@ def valid_rotation(value: object) -> int | None:
         return None
     if not math.isfinite(value):
         return None
-    return math.floor(value + 0.5)
+    return round_half_up(value)
 
 
 def open_rotation(minimum: float, maximum: float) -> int:
