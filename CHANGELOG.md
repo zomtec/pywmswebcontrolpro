@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The package metadata links to the repository and the changelog, so PyPI shows
+  them as project links.
+
 Fixes:
 
 - A room that names a destination or a scene which the gateway does not deliver no
