@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The package metadata links to the repository and the changelog, so PyPI shows
+  them as project links.
+
 ## 0.11.0
 
 Breaking changes:
