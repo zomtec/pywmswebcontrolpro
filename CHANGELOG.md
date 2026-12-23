@@ -49,6 +49,10 @@ Fixes:
   Assistant script, is no longer lost for the movement model: sending, model and
   stored state run to the end before the caller gets its `CancelledError`. A command
   that still waits to be sent is dropped as before.
+- Cancelling one `refresh()` no longer cancels the other callers that share its status
+  request, and an error of the request now reaches all of them. When all callers are
+  cancelled, a request that still waits is not sent, and one at the hub is taken over
+  and stored before the last caller gets its `CancelledError`.
 
 ## 0.11.0
 

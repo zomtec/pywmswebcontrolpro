@@ -131,6 +131,10 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   spacing gets the outcome of that request and sends none of its own: the waiting
   request goes to the hub after the call, so its answer is as new. A request that is
   already on its way is not shared, its answer can predate the call.
+- Cancelling a `refresh()` affects only that caller, the others that share the request
+  still get its outcome or error. Once all of them are cancelled, a request or retry
+  that still waits is not sent. A request at the hub runs to the end, is taken over and
+  stored, and only then the last caller gets its `CancelledError`.
 
 `WebControlPro(request_spacing=...)` sets the minimum pause between two status requests
 to the hub (default 0.5 seconds).

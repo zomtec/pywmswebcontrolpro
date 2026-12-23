@@ -5,6 +5,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable, Coroutine, Mapping
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -68,6 +69,18 @@ _DRIVES = (
 _LOGGER = logging.getLogger(__name__)
 
 
+@dataclass
+class _StatusRequest:
+    """One status request and the callers of refresh that await it."""
+
+    callers: int = 0
+    # While True, the answer of the hub is still taken over after a cancel.
+    at_hub: bool = False
+    # Set once every caller cancelled, a busy answer is not retried then.
+    abandoned: bool = False
+    task: asyncio.Task[RefreshOutcome] = field(init=False)
+
+
 class Destination:
     """A component of the gateway with its actions and the last known status."""
 
@@ -104,9 +117,9 @@ class Destination:
         self._commands = 0
         self._follow_ups = 0
         self._fault_follow_ups = 0
-        # The outcome of a status request that waits for the other requests.
-        # A refresh meanwhile takes it, its answer is newer than the call.
-        self._waiting: asyncio.Future[RefreshOutcome] | None = None
+        # A status request that waits for the other requests. A refresh
+        # meanwhile joins it, its answer is newer than the call.
+        self._waiting: _StatusRequest | None = None
         # Every drive has a cover from the start, so its model is restored and
         # takes every status over.
         self._covers = {
@@ -270,27 +283,62 @@ class Destination:
         WebControlProError of the request is raised instead of counted.
         cause tells the statistics a regular request from one after a command.
         A refresh while a request of the destination still waits to be sent
-        gets the outcome of that request instead of sending its own.
-        """
-        if not raise_on_error and (waiting := self._waiting) is not None:
-            _LOGGER.debug("Status of %s (%s) joins the waiting request", self, self._id)
-            return await asyncio.shield(waiting)
-        if raise_on_error:
-            return await self._refresh(retries, True, cause, None)
-        waiting = self._waiting = asyncio.get_running_loop().create_future()
-        try:
-            outcome = await self._refresh(retries, False, cause, waiting)
-        except BaseException:
-            self._sent(waiting)
-            waiting.cancel()
-            raise
-        self._sent(waiting)
-        waiting.set_result(outcome)
-        return outcome
+        gets the outcome or the error of that request instead of sending its own.
 
-    def _sent(self, waiting: asyncio.Future[RefreshOutcome] | None) -> None:
+        A cancelled caller leaves the request to the others. The last one
+        cancels a request or retry that still waits to be sent. A request at the
+        hub runs to the end, so its answer is taken over and stored, and only
+        then that caller gets its CancelledError.
+        """
+        if not raise_on_error and (request := self._waiting) is not None:
+            _LOGGER.debug("Status of %s (%s) joins the waiting request", self, self._id)
+        else:
+            request = _StatusRequest()
+            if not raise_on_error:
+                self._waiting = request
+
+            async def run() -> RefreshOutcome:
+                try:
+                    return await self._refresh(retries, raise_on_error, cause, request)
+                finally:
+                    self._sent(request)
+
+            # Started at once, so a free hub gets it before this call yields.
+            request.task = asyncio.create_task(run(), eager_start=True)
+
+        request.callers += 1
+        try:
+            # Unlike awaiting the task, this leaves it running on cancel.
+            await asyncio.wait((request.task,))
+        except asyncio.CancelledError:
+            request.callers -= 1
+            if not request.callers:
+                await self._abandon(request)
+            raise
+        return request.task.result()
+
+    async def _abandon(self, request: _StatusRequest) -> None:
+        """End a status request that all its callers cancelled."""
+        task = request.task
+        request.abandoned = True
+        if not request.at_hub:
+            # A refresh before the task has ended must not join it.
+            self._sent(request)
+            task.cancel()
+        while not task.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait((task,))
+        if not task.cancelled() and (err := task.exception()) is not None:
+            _LOGGER.warning(
+                "Status of %s (%s) failed after its callers were cancelled: %r",
+                self,
+                self._id,
+                err,
+            )
+
+    def _sent(self, request: _StatusRequest) -> None:
         """Let later refreshes send their own request."""
-        if waiting is not None and self._waiting is waiting:
+        if self._waiting is request:
             self._waiting = None
 
     async def _refresh(
@@ -298,10 +346,10 @@ class Destination:
         retries: int,
         raise_on_error: bool,
         cause: RefreshCause,
-        waiting: asyncio.Future[RefreshOutcome] | None,
+        request: _StatusRequest,
     ) -> RefreshOutcome:
         result, values, duration, commands = await self._request_status(
-            retries, raise_on_error, waiting
+            retries, raise_on_error, request
         )
         if result is RefreshResult.SKIPPED:
             _LOGGER.debug(
@@ -429,7 +477,7 @@ class Destination:
         self,
         retries: int,
         raise_on_error: bool,
-        waiting: asyncio.Future[RefreshOutcome] | None,
+        request: _StatusRequest,
     ) -> tuple[RefreshResult, dict[int, dict[str, Any]], float | None, int]:
         """Return the result, the values and the answer time of the last request.
 
@@ -442,7 +490,8 @@ class Destination:
         commands = self._commands
 
         def sending() -> None:
-            self._sent(waiting)
+            request.at_hub = True
+            self._sent(request)
 
         def skip() -> bool:
             return self._commands != commands
@@ -460,6 +509,9 @@ class Destination:
             if ERROR_RADIO_BUSY not in (status.get("errors") or ()):
                 break
             if attempt < retries:
+                request.at_hub = False
+                if request.abandoned:
+                    return RefreshResult.BUSY, {}, duration, commands
                 await asyncio.sleep(self._control.retry_delay)
         else:
             return RefreshResult.BUSY, {}, duration, commands

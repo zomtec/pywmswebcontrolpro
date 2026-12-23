@@ -161,6 +161,8 @@ class FakeGateway:
         self.status_delay = 0.0
         # A command is answered only once the event is set.
         self.command_gate: asyncio.Event | None = None
+        # The same for a status request.
+        self.status_gate: asyncio.Event | None = None
         # Requests the gateway works on at the same time, and the most of them.
         self.in_flight = 0
         self.most_in_flight = 0
@@ -173,7 +175,9 @@ class FakeGateway:
         if json["command"] == "getConfiguration":
             return FakeRequest(self.config)
         if json["command"] == "getStatus":
-            return FakeRequest(self.status_answers.pop(0), self.status_delay, self)
+            return FakeRequest(
+                self.status_answers.pop(0), self.status_delay, self, self.status_gate
+            )
         return FakeRequest(
             self.command_answer, self.command_delay, self, self.command_gate
         )
