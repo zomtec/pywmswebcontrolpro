@@ -2,19 +2,27 @@
 
 ## Unreleased
 
-- The package metadata links to the repository and the changelog, so PyPI shows
-  them as project links.
-- The documentation of `Action.values` no longer says that every accepted command
-  changes them: the commands of a `Cover` only change `Cover.model`.
+Added:
+
 - `Destination.blocking`, `Destination.heartbeat_error` and `Destination.fault` show the
   faults of the last status. `Destination.available` is unchanged and stays `False` while
-  a fault is reported, but it never stopped a command: an application should keep the
+  a fault is reported, but commands are sent regardless: an application should keep the
   device operable and show `fault` instead.
 - A reported fault is checked again sooner: `RefreshOutcome.follow_up` is 60, 300 and
   900 seconds (`FAULT_FOLLOW_UP_DELAYS`), also when such a check fails, for example
   with radio busy. After these three the regular requests go on alone.
+- The package metadata links to the repository and the changelog, so PyPI shows
+  them as project links.
 
-Fixes:
+Changed:
+
+- The documentation says that for an awning 0 % is retracted and 100 % extended:
+  `Cover.open()` retracts it, `Cover.close()` extends it, and `TravelDirection.OPEN`
+  is the direction of retracting. The behaviour is unchanged.
+- The documentation of `Action.values` no longer says that every accepted command
+  changes them: the commands of a `Cover` only change `Cover.model`.
+
+Fixed:
 
 - `Cover.move()` raises `ValueError` for a percentage outside 0 to 100 instead of
   sending it to the hub, and `Cover.move()` and `Cover.set_rotation()` raise it for a

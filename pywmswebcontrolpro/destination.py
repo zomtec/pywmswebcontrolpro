@@ -143,8 +143,6 @@ class Destination:
     def __hash__(self) -> int:
         return hash(self.id)
 
-    # --- Properties ---
-
     @property
     def host(self) -> str:
         """Return the host of the gateway."""
@@ -249,8 +247,6 @@ class Destination:
     def stats(self) -> RefreshStats:
         """Return a snapshot of the refresh counters of this destination."""
         return self._stats.snapshot()
-
-    # --- Public methods ---
 
     async def sync(self) -> None:
         """Store changes of all actions with one write for each file."""
