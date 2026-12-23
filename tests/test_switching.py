@@ -198,7 +198,16 @@ async def test_rejected_command_keeps_the_state(
 
 
 @pytest.mark.parametrize(
-    ("brightness", "sent", "on"), [(50.4, 50, True), (100, 100, True), (0, 0, False)]
+    ("brightness", "sent", "on"),
+    [
+        (50.4, 50, True),
+        (50.5, 51, True),
+        (99.5, 100, True),
+        (100, 100, True),
+        (0.5, 1, True),
+        (0.4, 0, False),
+        (0, 0, False),
+    ],
 )
 async def test_dimming_sends_whole_percent_and_assumes_the_switch_state(
     dimmer: Light, gateway: FakeGateway, brightness: float, sent: int, on: bool
@@ -228,7 +237,7 @@ async def test_dimmer_shows_the_measured_brightness(
     assert dimmer.is_on is True
 
 
-@pytest.mark.parametrize("brightness", [-1, 100.1])
+@pytest.mark.parametrize("brightness", [-1, 100.1, float("nan"), float("inf")])
 async def test_brightness_outside_the_range_is_refused(
     dimmer: Light, gateway: FakeGateway, brightness: float
 ) -> None:

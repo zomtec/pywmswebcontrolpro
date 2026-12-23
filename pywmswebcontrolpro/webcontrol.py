@@ -60,13 +60,6 @@ _RADIO_COMMANDS = frozenset(
 _LOGGER = logging.getLogger(__name__)
 
 
-def _names(names: object) -> list[str]:
-    """Return the names of a destination or raise ValueError."""
-    if not isinstance(names, list) or not names:
-        raise ValueError(f"Unexpected names: {names!r}")
-    return [str(name) for name in names]
-
-
 @dataclass(frozen=True)
 class ConfigChanges:
     """Destinations that appeared, disappeared or got a new name with a refresh."""
@@ -284,7 +277,7 @@ class WebControlPro:
 
         A destination that is already known stays the same object, so its
         actions keep their movement model and stored state. It takes over the
-        names of the configuration. Only new destinations are created, and the
+        names of the configuration and the limits of its known actions. Only new destinations are created, and the
         result names the destinations that appeared, disappeared or got a new
         name. Rooms and scenes are created again.
         """
@@ -303,8 +296,9 @@ class WebControlPro:
             scenes = {
                 int(scene["id"]): Scene(self, **scene) for scene in config["scenes"]
             }
-            names = {
-                dest_id: _names(dest["names"])
+            # Copies with number ids, the known actions are looked up by them.
+            actions = {
+                dest_id: [{**act, "id": int(act["id"])} for act in dest["actions"]]
                 for dest_id, dest in configs.items()
                 if dest_id in known
             }
@@ -316,13 +310,15 @@ class WebControlPro:
         self._dests = dests
         self._rooms = rooms
         self._scenes = scenes
+        for dest_id, dest_actions in actions.items():
+            dests[dest_id]._update_limits(dest_actions)
         return ConfigChanges(
             added=frozenset(self._dests) - frozenset(known),
             removed=frozenset(known) - frozenset(self._dests),
             renamed=frozenset(
                 dest_id
-                for dest_id, dest_names in names.items()
-                if dests[dest_id]._rename(dest_names)
+                for dest_id, dest in configs.items()
+                if dest_id in known and dests[dest_id]._rename(dest.get("names"))
             ),
         )
 

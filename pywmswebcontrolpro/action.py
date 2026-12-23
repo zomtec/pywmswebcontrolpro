@@ -144,6 +144,14 @@ class Action:
 
     # --- Private methods ---
 
+    def _update_limits(self, config: Mapping[str, Any]) -> None:
+        """Take over the limits of a new configuration, only if they are a range."""
+        limits = (config.get(MIN_VALUE), config.get(MAX_VALUE))
+        if not RotationLimits.is_range(limits):
+            return
+        self._attrs[MIN_VALUE], self._attrs[MAX_VALUE] = limits
+        self._limits.update_reported(limits)
+
     def _update_params(self, value: dict[str, Any]) -> None:
         self._params.update(value)
         if self._actionType is WMS_WebControl_pro_API_actionType.Rotation:
