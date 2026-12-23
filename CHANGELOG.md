@@ -11,6 +11,10 @@ Fixes:
   longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
   so the diagnostics work. The two properties leave such an id out, `diag()` lists it
   with `None` as name.
+- A status request that waited for another request while a command was running now keeps
+  `command_spacing`: it is sent 2 seconds after the command instead of right after it,
+  when the hub answers radio busy. A command of the same destination during that wait
+  skips it, and the wait is no longer part of the answer time in the statistics.
 
 ## 0.11.0
 

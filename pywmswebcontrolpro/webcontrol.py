@@ -125,23 +125,27 @@ class WebControlPro:
     # --- Private methods ---
 
     async def _commonCommand(self, command: str, **kwargs: Any) -> Any:
+        # One request at a time per hub, a command waits for a running status
+        # request and the other way round.
+        async with self._common_lock:
+            return await self._exchange(command, **kwargs)
+
+    async def _exchange(self, command: str, **kwargs: Any) -> Any:
+        """Send one request, the caller holds _common_lock."""
         data = {
             "protocolVersion": WMS_WebControl_pro_API_protocolVersion,
             "command": command,
             "source": WMS_WebControl_pro_API_source,
         }
         data.update(kwargs)
-        # One request at a time per hub, a command waits for a running status
-        # request and the other way round.
-        async with self._common_lock:
-            _LOGGER.debug("Request to %s: %s", self._host, data)
-            started = time.monotonic()
-            try:
-                answer = await self._post(command, data)
-            finally:
-                if command in _RADIO_COMMANDS:
-                    self._command_last = time.monotonic()
-            elapsed = time.monotonic() - started
+        _LOGGER.debug("Request to %s: %s", self._host, data)
+        started = time.monotonic()
+        try:
+            answer = await self._post(command, data)
+        finally:
+            if command in _RADIO_COMMANDS:
+                self._command_last = time.monotonic()
+        elapsed = time.monotonic() - started
         if command == WMS_WebControl_pro_API_command_getConfiguration:
             _LOGGER.debug("Answer to %s received", command)
         else:
@@ -196,26 +200,33 @@ class WebControlPro:
         not sent and None is returned.
         """
         async with self._status_lock:
-            # A command can arrive while the request waits, so check again.
+            # Commands run while the request waits, so check again each time.
             while True:
                 if skip is not None and skip():
                     return None
-                if (wait := self._status_wait()) <= 0:
-                    break
-                _LOGGER.debug("Status request for %s waits %.2f s", destinationId, wait)
-                await asyncio.sleep(wait)
-            if sending is not None:
-                sending()
-            # The wait for the lock and the spacing is not part of the answer time.
-            started = time.monotonic()
-            try:
-                answer = await self._commonCommand(
-                    WMS_WebControl_pro_API_command_getStatus,
-                    destinations=[destinationId],
-                )
-            finally:
-                self._status_last = time.monotonic()
-            return answer, self._status_last - started
+                if (wait := self._status_wait()) > 0:
+                    _LOGGER.debug(
+                        "Status request for %s waits %.2f s", destinationId, wait
+                    )
+                    # Outside _common_lock, commands do not wait for the spacing.
+                    await asyncio.sleep(wait)
+                    continue
+                async with self._common_lock:
+                    # A command can have run or arrived during the wait for the lock.
+                    if (skip is not None and skip()) or self._status_wait() > 0:
+                        continue
+                    if sending is not None:
+                        sending()
+                    # The waiting is not part of the answer time.
+                    started = time.monotonic()
+                    try:
+                        answer = await self._exchange(
+                            WMS_WebControl_pro_API_command_getStatus,
+                            destinations=[destinationId],
+                        )
+                    finally:
+                        self._status_last = time.monotonic()
+                    return answer, self._status_last - started
 
     def _status_wait(self) -> float:
         """Return the seconds until a status request may be sent."""
