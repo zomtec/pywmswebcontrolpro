@@ -142,6 +142,12 @@ class Destination:
         self._names = names
         return changed
 
+    def _update_limits(self, actions: list[dict[str, Any]]) -> None:
+        """Take over the limits of the known actions from the configuration."""
+        for config in actions:
+            if action := self._actions.get(config.get("id")):
+                action._update_limits(config)
+
     @property
     def actions(self) -> Mapping[int, Action]:
         """Return the actions of the destination by id."""

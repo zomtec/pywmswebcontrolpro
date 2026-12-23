@@ -14,6 +14,11 @@ Fixes:
   longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
   so the diagnostics work. The two properties leave such an id out, `diag()` lists it
   with `None` as name.
+- `WebControlPro.refresh()` takes over changed `minValue` and `maxValue` of the actions
+  of known destinations. Limits of a corrected firmware apply without a new client. Only
+  finite limits with the minimum below the maximum are taken over. Set and learned
+  rotation limits keep priority. The workaround for -127 and 127 is
+  unchanged.
 - A status request that waited for another request while a command was running now keeps
   `command_spacing`: it is sent 2 seconds after the command instead of right after it,
   when the hub answers radio busy. A command of the same destination during that wait

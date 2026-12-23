@@ -284,7 +284,7 @@ class WebControlPro:
 
         A destination that is already known stays the same object, so its
         actions keep their movement model and stored state. It takes over the
-        names of the configuration. Only new destinations are created, and the
+        names of the configuration and the limits of its known actions. Only new destinations are created, and the
         result names the destinations that appeared, disappeared or got a new
         name. Rooms and scenes are created again.
         """
@@ -308,6 +308,10 @@ class WebControlPro:
                 for dest_id, dest in configs.items()
                 if dest_id in known
             }
+            actions = {
+                dest_id: [dict(action) for action in configs[dest_id]["actions"]]
+                for dest_id in names
+            }
         except (KeyError, TypeError, ValueError) as err:
             raise WebControlProResponseError(
                 f"Unexpected configuration: {err!r}"
@@ -316,6 +320,8 @@ class WebControlPro:
         self._dests = dests
         self._rooms = rooms
         self._scenes = scenes
+        for dest_id, dest_actions in actions.items():
+            dests[dest_id]._update_limits(dest_actions)
         return ConfigChanges(
             added=frozenset(self._dests) - frozenset(known),
             removed=frozenset(known) - frozenset(self._dests),
