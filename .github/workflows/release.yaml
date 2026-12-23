@@ -14,6 +14,8 @@ permissions: {}
 concurrency:
   group: release
   cancel-in-progress: false
+  # Without it a newer run replaces a waiting release.
+  queue: max
 
 jobs:
   check:
@@ -73,9 +75,10 @@ jobs:
           SETUPTOOLS_SCM_PRETEND_VERSION: ${{ needs.check.outputs.version }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
-          uv build
+          uv build --build-constraints requirements_build.txt
           test -f "dist/pywmswebcontrolpro-$VERSION.tar.gz"
           test -f "dist/pywmswebcontrolpro-$VERSION-py3-none-any.whl"
+          python3 script/check_pypi.py "$VERSION" dist
       - uses: actions/upload-artifact@v7
         with:
           name: Packages

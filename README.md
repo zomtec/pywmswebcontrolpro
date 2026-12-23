@@ -406,4 +406,7 @@ After the merge into `master`, the workflow `release.yaml` sees that there is no
 for the newest version, runs lint and tests, publishes to Test PyPI and PyPI and then
 creates the tag and the GitHub release with the changelog section as text. Do not
 create tags or releases by hand. A merge that leaves a released version or
-`## Unreleased` on top releases nothing. If a run fails, re-run its failed jobs.
+`## Unreleased` on top releases nothing. If a run fails, re-run its failed jobs. If PyPI
+already has the version and the fix changes the package, the build no longer matches and
+the run stops: release a new version then. The build backend is pinned in
+`requirements_build.txt`.

@@ -22,6 +22,10 @@ dependencies = [
 [tool.hatch.build.targets.wheel]
 packages = ["pywmswebcontrolpro"]
 
+[tool.hatch.build.targets.sdist]
+# A fixed workflow must still build the files of a partly published release.
+exclude = ["/.github"]
+
 [tool.hatch.version]
 source = "vcs"
 
