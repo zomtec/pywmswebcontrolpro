@@ -19,6 +19,7 @@ from .cover import Cover
 from .exceptions import WebControlProError
 from .light import Light
 from .load import Load
+from .names import first_name, name_or_fallback
 from .refresh import (
     ERROR_RADIO_BUSY,
     RefreshCause,
@@ -69,15 +70,19 @@ class Destination:
         self,
         control: WebControlPro,
         id: int,
-        names: list[str],
         actions: list[dict[str, Any]],
         animationType: int,
+        names: object = None,
         **kwargs: Any,
     ) -> None:
         self._control = control
         self._id = int(id)
-        self._names = names
-        self._actions = {action["id"]: Action(self, **action) for action in actions}
+        self._name = self._read_name(names)
+        if first_name(names) != self._name:
+            self._warn_no_name()
+        self._actions = {
+            action.id: action for action in (Action(self, **data) for data in actions)
+        }
         self._animationType = WMS_WebControl_pro_API_animationType(animationType)
         self._drivingCause = WMS_WebControl_pro_API_drivingCause.Unknown
         self._unknownProducts: dict[int, Any] = {}
@@ -134,13 +139,23 @@ class Destination:
     @property
     def name(self) -> str:
         """Return the name of the destination."""
-        return self._names[0]
+        return self._name
 
-    def _rename(self, names: list[str]) -> bool:
+    def _read_name(self, names: object) -> str:
+        return name_or_fallback(first_name(names), "Destination", self._id)
+
+    def _warn_no_name(self) -> None:
+        _LOGGER.warning("Destination %s has no name in the configuration", self._id)
+
+    def _rename(self, names: object) -> bool:
         """Take over the names of the configuration, True if the name changed."""
-        changed = names[0] != self.name
-        self._names = names
-        return changed
+        name = self._read_name(names)
+        if name == self._name:
+            return False
+        self._name = name
+        if first_name(names) != name:
+            self._warn_no_name()
+        return True
 
     @property
     def actions(self) -> Mapping[int, Action]:
@@ -401,7 +416,7 @@ class Destination:
 
         try:
             values = self._apply_status(status)
-        except (AttributeError, KeyError, TypeError) as err:
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
             _LOGGER.debug("Unexpected status for %s (%s): %r", self, self._id, err)
             return RefreshResult.ERROR, {}, duration, commands
         if values is None:
@@ -416,7 +431,9 @@ class Destination:
         values: dict[int, dict[str, Any]] = {}
         refreshed = False
         for detail in status.get("details") or ():
-            if detail.get("destinationId") != self._id or "data" not in detail:
+            # Ids can arrive as text, actions are keyed by number.
+            dest_id = detail.get("destinationId")
+            if dest_id not in (self._id, str(self._id)) or "data" not in detail:
                 continue
 
             refreshed = True
@@ -431,7 +448,7 @@ class Destination:
                 self._blocking = data["blocking"]
 
             for product in data.get("productData", []):
-                action_id = product["actionId"]
+                action_id = int(product["actionId"])
                 if action_id in self._actions and "value" in product:
                     values[action_id] = dict(product["value"])
                     continue

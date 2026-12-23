@@ -60,13 +60,6 @@ _RADIO_COMMANDS = frozenset(
 _LOGGER = logging.getLogger(__name__)
 
 
-def _names(names: object) -> list[str]:
-    """Return the names of a destination or raise ValueError."""
-    if not isinstance(names, list) or not names:
-        raise ValueError(f"Unexpected names: {names!r}")
-    return [str(name) for name in names]
-
-
 @dataclass(frozen=True)
 class ConfigChanges:
     """Destinations that appeared, disappeared or got a new name with a refresh."""
@@ -303,11 +296,6 @@ class WebControlPro:
             scenes = {
                 int(scene["id"]): Scene(self, **scene) for scene in config["scenes"]
             }
-            names = {
-                dest_id: _names(dest["names"])
-                for dest_id, dest in configs.items()
-                if dest_id in known
-            }
         except (KeyError, TypeError, ValueError) as err:
             raise WebControlProResponseError(
                 f"Unexpected configuration: {err!r}"
@@ -321,8 +309,8 @@ class WebControlPro:
             removed=frozenset(known) - frozenset(self._dests),
             renamed=frozenset(
                 dest_id
-                for dest_id, dest_names in names.items()
-                if dests[dest_id]._rename(dest_names)
+                for dest_id, dest in configs.items()
+                if dest_id in known and dests[dest_id]._rename(dest.get("names"))
             ),
         )
 

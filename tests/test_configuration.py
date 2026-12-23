@@ -4,9 +4,6 @@ from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
-import pytest
-
-from pywmswebcontrolpro.exceptions import WebControlProResponseError
 from pywmswebcontrolpro.webcontrol import ConfigChanges, WebControlPro
 
 from .conftest import CONFIG, DEST_ID, FakeGateway
@@ -78,19 +75,3 @@ async def test_refresh_takes_over_a_new_name(
     assert control.dests[DEST_ID] is known
     assert known.name == "Renamed"
     assert (await control.refresh()) == ConfigChanges()
-
-
-async def test_refresh_with_broken_names_keeps_the_name(
-    make_control: Callable[..., WebControlPro], gateway: FakeGateway
-) -> None:
-    """Names that are not understood leave the destination unchanged."""
-    control = make_control()
-    await control.refresh()
-    name = control.dests[DEST_ID].name
-    gateway.config = deepcopy(CONFIG)
-    gateway.config["destinations"][0]["names"] = []
-
-    with pytest.raises(WebControlProResponseError):
-        await control.refresh()
-
-    assert control.dests[DEST_ID].name == name

@@ -11,6 +11,13 @@ Fixes:
   longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
   so the diagnostics work. The two properties leave such an id out, `diag()` lists it
   with `None` as name.
+- A destination, scene or room without a name no longer makes the configuration fail
+  or raises an `IndexError` later. It is named after its kind and id, for example
+  `Destination 7`. This also applies to a destination that is already known, which
+  kept its old name before while the whole configuration was rejected.
+- Action ids that the gateway sends as text are read as numbers, in the configuration
+  and in the status, so `Destination.actions` and the covers find them. A status with
+  an id that is no number is counted as error. Stored data is not affected.
 - A status request that waited for another request while a command was running now keeps
   `command_spacing`: it is sent 2 seconds after the command instead of right after it,
   when the hub answers radio busy. A command of the same destination during that wait

@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING, Any
 
+from .names import name_or_fallback
+
 if TYPE_CHECKING:
     from .destination import Destination
     from .scene import Scene
@@ -19,14 +21,14 @@ class Room:
         self,
         control: WebControlPro,
         id: int,
-        name: str,
         destinations: list[int],
         scenes: list[int],
+        name: object = None,
         **kwargs: Any,
     ) -> None:
         self._control = control
         self._id = int(id)
-        self._name = name
+        self._name = name_or_fallback(name, "Room", self._id)
         self._destination_ids = [int(dest_id) for dest_id in destinations]
         self._scene_ids = [int(scene_id) for scene_id in scenes]
 
