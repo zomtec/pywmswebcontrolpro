@@ -137,8 +137,10 @@ class Action:
     def values(self) -> Mapping[str, Any]:
         """Return the values of the last status or of a later accepted command.
 
-        Empty until a status or a command of a facade set them, for example
-        percentage, rotation or onOffState.
+        Only the commands of SlatRotation, Light and Load take their values over.
+        The commands of a Cover leave them unchanged, its Cover.model has the
+        percentage and rotation to show. Empty until a status or one of those
+        commands set them, for example percentage, rotation or onOffState.
         """
         return MappingProxyType(self._params)
 
