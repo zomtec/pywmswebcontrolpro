@@ -44,8 +44,6 @@ class Room:
     def __hash__(self) -> int:
         return hash(self.id)
 
-    # --- Properties ---
-
     @property
     def host(self) -> str:
         """Return the host of the gateway."""
@@ -78,8 +76,6 @@ class Room:
             for scene_id in self._scene_ids
             if scene_id in self._control.scenes
         }
-
-    # --- Public methods ---
 
     def diag(self) -> dict[str, Any]:
         """Return the room for the diagnostics.

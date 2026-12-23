@@ -41,8 +41,6 @@ class Scene:
     def __hash__(self) -> int:
         return hash(self.id)
 
-    # --- Properties ---
-
     @property
     def host(self) -> str:
         """Return the host of the gateway."""
@@ -65,8 +63,6 @@ class Scene:
             if self._id in room._scene_ids:
                 return room
         return None
-
-    # --- Public methods ---
 
     async def __call__(self, **kwargs: Any) -> Any:
         """Execute the scene and return the answer of the gateway."""

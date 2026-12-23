@@ -116,8 +116,6 @@ class WebControlPro:
         self._rooms: dict[int, Room] = {}
         self._scenes: dict[int, Scene] = {}
 
-    # --- Private methods ---
-
     async def _commonCommand(self, command: str, **kwargs: Any) -> Any:
         # One request at a time per hub, a command waits for a running status
         # request and the other way round.
@@ -262,8 +260,6 @@ class WebControlPro:
             sceneActionType=sceneActionType,
         )
 
-    # --- Public methods ---
-
     async def ping(self) -> bool:
         """Return True if the gateway answers the ping."""
         ping = await self._ping()
@@ -338,8 +334,6 @@ class WebControlPro:
             "rooms": {k: v.diag() for k, v in self._rooms.items()},
             "scenes": {k: v.diag() for k, v in self._scenes.items()},
         }
-
-    # --- Properties ---
 
     @property
     def host(self) -> str:

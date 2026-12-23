@@ -59,10 +59,10 @@ class Cover:
     """A drive action of a destination and, for a slat drive, its rotation.
 
     Units are those of the hub: the percentage of the drive is 0 open and 100
-    closed, the rotation is in degrees. Every command returns the delay in
-    seconds until the status should be requested to check the result. A
-    command that the hub rejects raises a WebControlProError and leaves the
-    model unchanged.
+    closed, for an awning 0 retracted and 100 extended. The rotation is in
+    degrees. Every command returns the delay in seconds until the status should
+    be requested to check the result. A command that the hub rejects raises a
+    WebControlProError and leaves the model unchanged.
     """
 
     def __init__(
@@ -160,7 +160,9 @@ class Cover:
         return result
 
     async def move(self, percentage: float, rotation: float | None = None) -> float:
-        """Drive to a percentage (0 open, 100 closed) and, if given, turn the slats.
+        """Drive to a percentage and, if given, turn the slats.
+
+        0 is open and 100 closed, for an awning 0 is retracted and 100 extended.
 
         Without a rotation, a slat drive sends the first of these: the
         rotation of the running command, the minimum rotation when it
@@ -187,11 +189,11 @@ class Cover:
         return await self._dest._run_command(command)
 
     async def open(self) -> float:
-        """Open the cover, drive to 0 %."""
+        """Drive to 0 %: open the cover, retract an awning."""
         return await self.move(0)
 
     async def close(self) -> float:
-        """Close the cover, drive to 100 %."""
+        """Drive to 100 %: close the cover, extend an awning."""
         return await self.move(100)
 
     async def set_rotation(self, rotation: float) -> float:

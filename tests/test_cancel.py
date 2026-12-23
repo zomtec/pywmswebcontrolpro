@@ -285,7 +285,7 @@ async def test_failed_command_raises(
     answer: Any,
     error: type[Exception],
 ) -> None:
-    """A caller that is not cancelled gets the error as before."""
+    """A caller that is not cancelled gets the error."""
     dest = control.dests[case.dest_id]
     gateway.command_answer = answer
 

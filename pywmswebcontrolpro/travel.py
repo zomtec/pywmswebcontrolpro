@@ -5,8 +5,9 @@ set the state, a running drive is interpolated linearly, and a measured value
 from a status poll replaces the calculated one while the cover stands still.
 
 Units are those of the hub: the percentage of a drive is 0 open and 100
-closed, the rotation of slats is in degrees, 0 is horizontal. All times are
-seconds, "now" is a monotonic clock value.
+closed, for an awning 0 retracted and 100 extended. The rotation of slats is in
+degrees, 0 is horizontal. All times are seconds, "now" is a monotonic clock
+value.
 """
 
 import math
@@ -208,8 +209,6 @@ class CoverModel:
             f"source={self.source!r}, motion={self._motion!r})"
         )
 
-    # --- State ---
-
     @property
     def is_travelling(self) -> bool:
         """Return True while a drive or a turn of the slats is calculated."""
@@ -217,12 +216,12 @@ class CoverModel:
 
     @property
     def is_opening(self) -> bool:
-        """Return True while a calculated drive moves towards open (0 %)."""
+        """Return True while a calculated drive moves towards 0 %, which retracts an awning."""
         return self._motion is not None and self._motion.target < self._motion.start
 
     @property
     def is_closing(self) -> bool:
-        """Return True while a calculated drive moves towards closed (100 %)."""
+        """Return True while a calculated drive moves towards 100 %, which extends an awning."""
         return self._motion is not None and self._motion.target > self._motion.start
 
     @property
@@ -258,8 +257,6 @@ class CoverModel:
         if self._motion is None:
             return None
         return self._motion.started_at + self._motion.duration
-
-    # --- Time ---
 
     def advance(self, now: float) -> bool:
         """Move the displayed percentage and rotation to the given time.
@@ -303,8 +300,6 @@ class CoverModel:
             self.rotation = motion.end_rotation
         self._motion = None
         return True
-
-    # --- Commands ---
 
     def start_move(
         self,
@@ -457,8 +452,6 @@ class CoverModel:
         if self.percentage is not None:
             self.source = PositionSource.CALCULATED
         return self.settings.settle_after_stop
-
-    # --- Measurement and restore ---
 
     def apply_measurement(
         self, now: float, percentage: float | None, rotation: int | None

@@ -103,8 +103,6 @@ class Action:
     def __hash__(self) -> int:
         return hash((self._dest.id, self.id))
 
-    # --- Properties ---
-
     @property
     def host(self) -> str:
         """Return the host of the gateway."""
@@ -144,8 +142,6 @@ class Action:
         """
         return MappingProxyType(self._params)
 
-    # --- Private methods ---
-
     def _update_limits(self, config: Mapping[str, Any]) -> None:
         """Take over the limits of a new configuration, only if they are a range."""
         limits = (config.get(MIN_VALUE), config.get(MAX_VALUE))
@@ -171,8 +167,6 @@ class Action:
         if changed := self._settings.changed():
             settings["settings"] = changed
         self._store.set_settings(self._dest.id, self._id, settings)
-
-    # --- Public methods ---
 
     @property
     def settings(self) -> ActionSettings:

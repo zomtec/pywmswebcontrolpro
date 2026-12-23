@@ -35,7 +35,11 @@ MAX_VALUE = "maxValue"
 
 
 class TravelDirection(StrEnum):
-    """Direction of a full drive of a cover."""
+    """Direction of a full drive of a cover.
+
+    OPEN is the drive towards 0 %, CLOSE the drive towards 100 %. For an awning
+    OPEN retracts and CLOSE extends.
+    """
 
     OPEN = "open"
     CLOSE = "close"
