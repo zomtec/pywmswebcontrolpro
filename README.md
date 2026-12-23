@@ -395,3 +395,15 @@ python -m pytest
 ```
 
 The version is derived from git tags (`hatch-vcs`).
+
+## Release
+
+Changes are collected in `CHANGELOG.md` under `## Unreleased`. To release, a pull
+request renames that heading to the version, such as `## 1.2.3`, or `## 1.2.3rc1` for
+a pre-release. A final release after pre-releases gets the complete list of changes.
+
+After the merge into `master`, the workflow `release.yaml` sees that there is no tag
+for the newest version, runs lint and tests, publishes to Test PyPI and PyPI and then
+creates the tag and the GitHub release with the changelog section as text. Do not
+create tags or releases by hand. A merge that leaves a released version or
+`## Unreleased` on top releases nothing. If a run fails, re-run its failed jobs.
