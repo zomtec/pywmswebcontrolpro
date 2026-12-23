@@ -263,7 +263,8 @@ The workaround ends by itself when a firmware reports other limits than -127 and
 
 - The new limits apply with the next `WebControlPro.refresh()`, which reads the
   configuration. A new client is not needed. `Action.reported_rotation_range` returns
-  them.
+  them. Limits that are no range (missing, not finite or minimum not below maximum) are
+  ignored, the known ones stay.
 - Limits that were set or learned before still have priority, each of minimum and
   maximum on its own. This also holds when the firmware reports a narrower range than
   such a limit.

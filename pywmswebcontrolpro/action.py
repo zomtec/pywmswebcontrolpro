@@ -145,9 +145,9 @@ class Action:
     # --- Private methods ---
 
     def _update_limits(self, config: Mapping[str, Any]) -> None:
-        """Take over the limits of a new configuration, only if it has both."""
+        """Take over the limits of a new configuration, only if they are a range."""
         limits = (config.get(MIN_VALUE), config.get(MAX_VALUE))
-        if not all(isinstance(limit, int | float) for limit in limits):
+        if not RotationLimits.is_range(limits):
             return
         self._attrs[MIN_VALUE], self._attrs[MAX_VALUE] = limits
         self._limits.update_reported(limits)

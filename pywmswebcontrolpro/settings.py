@@ -136,6 +136,11 @@ class RotationLimits:
             if name in (MIN_VALUE, MAX_VALUE) and _is_limit(value)
         }
 
+    @staticmethod
+    def is_range(reported: tuple[Any, Any]) -> bool:
+        """Return True for two finite numbers, the minimum below the maximum."""
+        return all(map(_is_limit, reported)) and reported[0] < reported[1]
+
     def update_reported(self, reported: tuple[Any, Any]) -> None:
         """Take over the limits that the hub reports, overwrites keep priority."""
         self._reported = reported

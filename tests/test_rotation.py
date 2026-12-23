@@ -337,22 +337,31 @@ async def test_set_and_learned_limits_stay_with_a_corrected_firmware(
     await dest.refresh()
     await action.set_rotation_range(maximum=60)
 
-    gateway.config = slat_config(-75, 75)
+    gateway.config = slat_config(-80, 80)
     await control.refresh()
 
     assert action.rotation_range == (-90, 60)
     await action.reset_rotation_range()
-    assert action.rotation_range == (-75, 75)
+    assert action.rotation_range == (-80, 80)
 
 
 @pytest.mark.parametrize(
     "limits",
-    [{}, {"minValue": -80}, {"minValue": None, "maxValue": 80}],
+    [
+        {},
+        {"minValue": -80},
+        {"minValue": None, "maxValue": 80},
+        {"minValue": 80, "maxValue": -80},
+        {"minValue": 0, "maxValue": 0},
+        {"minValue": float("nan"), "maxValue": float("nan")},
+        {"minValue": float("-inf"), "maxValue": float("inf")},
+        {"minValue": False, "maxValue": True},
+    ],
 )
-async def test_incomplete_limits_keep_the_known_ones(
+async def test_unusable_limits_keep_the_known_ones(
     make_control: ControlFactory, gateway: FakeGateway, limits: dict[str, Any]
 ) -> None:
-    """A configuration without both limits does not change them."""
+    """Limits that are missing or no range do not replace the known ones."""
     gateway.config = slat_config(-80, 80)
     control = make_control()
     await control.refresh()
