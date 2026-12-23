@@ -6,6 +6,13 @@
   them as project links.
 - The documentation of `Action.values` no longer says that every accepted command
   changes them: the commands of a `Cover` only change `Cover.model`.
+- `Destination.blocking`, `Destination.heartbeat_error` and `Destination.fault` show the
+  faults of the last status. `Destination.available` is unchanged and stays `False` while
+  a fault is reported, but it never stopped a command: an application should keep the
+  device operable and show `fault` instead.
+- A reported fault is checked again sooner: `RefreshOutcome.follow_up` is 60, 300 and
+  900 seconds (`FAULT_FOLLOW_UP_DELAYS`), also when such a check fails, for example
+  with radio busy. After these three the regular requests go on alone.
 
 Fixes:
 

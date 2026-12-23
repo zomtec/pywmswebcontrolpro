@@ -107,6 +107,13 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   The count belongs to the destination: an awning and its valance are asked again
   together. A command to the destination, a failed request or a matching result starts
   a new series.
+- `Destination.blocking` and `Destination.heartbeat_error` are what the last status
+  reported, `Destination.fault` is `True` while one of them is set; each is `None` before
+  it was reported. A fault does not block commands, and only a status clears it. While
+  it lasts, `follow_up` asks again after 60, 300 and 900 seconds
+  (`FAULT_FOLLOW_UP_DELAYS`), also after a failed request, and then leaves it to the
+  regular requests of the application. A status without a fault starts a new series. If
+  a deviation asks for an earlier request, `follow_up` is that delay.
 - `RefreshOutcome.outdated` is `True` when a command to the destination was sent after
   the status request went to the hub. The answer may predate the command, so it is not
   taken over; the command returns its own delay for the next request.

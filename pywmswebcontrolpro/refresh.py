@@ -66,8 +66,8 @@ class RefreshOutcome:
     over. A request that waited while a command of the destination was sent is
     not sent at all, its result is SKIPPED.
     follow_up is the delay in seconds until the status should be requested
-    again because a cover deviated from its known position, None if no
-    further request is needed. The outcome is truthy only if the hub
+    again because a cover deviated from its known position or a fault is
+    reported, None if no further request is needed. The outcome is truthy only if the hub
     delivered data for the destination.
     """
 
