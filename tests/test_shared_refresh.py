@@ -68,6 +68,13 @@ async def queued() -> None:
         await asyncio.sleep(0)
 
 
+def release(gateway: FakeGateway) -> None:
+    """Answer the status request at the hub, the next one waits again."""
+    assert gateway.status_gate is not None
+    gateway.status_gate.set()
+    gateway.status_gate.clear()
+
+
 async def waiting_callers(
     gateway: FakeGateway,
     dests: tuple[Destination, Destination],
@@ -75,7 +82,7 @@ async def waiting_callers(
 ) -> tuple[asyncio.Task[RefreshOutcome], list[asyncio.Task[RefreshOutcome]]]:
     """Start callers that share a request behind one of another destination."""
     dest, other = dests
-    gateway.status_delay = 0.01
+    gateway.status_gate = asyncio.Event()
     blocker = asyncio.create_task(other.refresh())
     await gateway.received.wait()
     gateway.received.clear()
@@ -104,6 +111,9 @@ async def test_cancel_of_one_caller_while_waiting(
     blocker, callers = await waiting_callers(gateway, dests, 3)
 
     await cancel(callers.pop(cancelled))
+    release(gateway)
+    await gateway.received.wait()
+    release(gateway)
     first, second = await asyncio.gather(*callers)
     await blocker
 
@@ -122,10 +132,12 @@ async def test_cancel_of_one_caller_while_at_the_hub(
     """The cancelled caller ends at once, the other one gets the answer."""
     gateway.status_answers = [{}, status_ok()]
     blocker, callers = await waiting_callers(gateway, dests, 2)
+    release(gateway)
     await gateway.received.wait()
 
     await cancel(callers.pop(cancelled))
     assert not callers[0].done()
+    release(gateway)
     outcome = await callers[0]
     await blocker
 
@@ -146,8 +158,10 @@ async def test_cancel_of_all_callers_while_waiting(
     await cancel(*callers)
 
     assert request.task.done()
+    release(gateway)
     await blocker
     assert gateway.status_requests == 1
+    gateway.status_gate = None
     assert (await dests[0].refresh()).values == VALUES
 
 
@@ -163,7 +177,9 @@ async def test_cancel_of_all_callers_while_at_the_hub(
     dest = dests[0]
     gateway.status_answers = [{}, status_ok()]
     blocker, callers = await waiting_callers(gateway, dests, count)
+    release(gateway)
     await gateway.received.wait()
+    asyncio.get_running_loop().call_soon(release, gateway)
 
     await cancel(*callers)
 
@@ -180,10 +196,11 @@ async def test_cancel_with_raise_on_error_while_at_the_hub(
 ) -> None:
     """A request of its own is taken over like a shared one."""
     dest = dests[0]
-    gateway.status_delay = 0.01
+    gate = gateway.status_gate = asyncio.Event()
     gateway.status_answers = [status_ok()]
     task = asyncio.create_task(dest.refresh(raise_on_error=True))
     await gateway.received.wait()
+    asyncio.get_running_loop().call_soon(gate.set)
 
     await cancel(task)
 
@@ -218,6 +235,9 @@ async def test_error_reaches_every_caller(
     """An error that is not counted is raised to all who share the request."""
     gateway.status_answers = [{}, error]
     blocker, callers = await waiting_callers(gateway, dests, 3)
+    gate = gateway.status_gate
+    assert gate is not None
+    gate.set()
 
     results = await asyncio.gather(*callers, return_exceptions=True)
     await blocker
@@ -234,7 +254,9 @@ async def test_error_after_all_callers_were_cancelled_is_logged(
     """Nobody gets the error any more, the log does."""
     gateway.status_answers = [{}, RuntimeError("Session is closed")]
     blocker, callers = await waiting_callers(gateway, dests, 2)
+    release(gateway)
     await gateway.received.wait()
+    asyncio.get_running_loop().call_soon(release, gateway)
 
     await cancel(*callers)
     await blocker
@@ -249,10 +271,11 @@ async def test_cancel_at_the_hub_stops_the_retries(
 ) -> None:
     """A busy answer is counted, but not asked again when nobody waits."""
     dest = dests[0]
-    gateway.status_delay = 0.01
+    gate = gateway.status_gate = asyncio.Event()
     gateway.status_answers = [STATUS_BUSY] * (retries + 1)
     task = asyncio.create_task(dest.refresh(retries=retries))
     await gateway.received.wait()
+    asyncio.get_running_loop().call_soon(gate.set)
 
     await cancel(task)
 

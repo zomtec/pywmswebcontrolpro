@@ -229,7 +229,7 @@ async def test_cancel_while_waiting_for_the_hub(
     """A command behind a request of another destination is not sent."""
     dest = control.dests[case.dest_id]
     other = LOAD_ID if case.dest_id != LOAD_ID else LIGHT_ID
-    gateway.status_delay = 0.01
+    gate = gateway.status_gate = asyncio.Event()
     gateway.status_answers = [{}]
 
     status = asyncio.create_task(control.dests[other].refresh())
@@ -239,6 +239,7 @@ async def test_cancel_while_waiting_for_the_hub(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+    gate.set()
     await status
 
     assert commands(gateway) == []
