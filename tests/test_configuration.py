@@ -94,3 +94,19 @@ async def test_refresh_with_broken_names_keeps_the_name(
         await control.refresh()
 
     assert control.dests[DEST_ID].name == name
+
+
+async def test_refresh_without_actions_of_a_known_destination_fails(
+    make_control: Callable[..., WebControlPro], gateway: FakeGateway
+) -> None:
+    """A configuration without the actions is not understood."""
+    control = make_control()
+    await control.refresh()
+    config = control.config
+    gateway.config = deepcopy(CONFIG)
+    del gateway.config["destinations"][0]["actions"]
+
+    with pytest.raises(WebControlProResponseError):
+        await control.refresh()
+
+    assert control.config == config
