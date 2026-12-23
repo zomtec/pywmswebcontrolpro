@@ -4,6 +4,13 @@
 
 - The package metadata links to the repository and the changelog, so PyPI shows
   them as project links.
+- `Destination.blocking`, `Destination.heartbeat_error` and `Destination.fault` show the
+  faults of the last status. `Destination.available` is unchanged and stays `False` while
+  a fault is reported, but it never stopped a command: an application should keep the
+  device operable and show `fault` instead.
+- A reported fault is checked again sooner: `RefreshOutcome.follow_up` is 60, 300 and
+  900 seconds (`FAULT_FOLLOW_UP_DELAYS`), also when such a check fails, for example
+  with radio busy. After these three the regular requests go on alone.
 
 Fixes:
 
@@ -25,6 +32,13 @@ Fixes:
   finite limits with the minimum below the maximum are taken over. Set and learned
   rotation limits keep priority. The workaround for -127 and 127 is
   unchanged.
+- A destination, scene or room without a name no longer makes the configuration fail
+  or raises an `IndexError` later. It is named after its kind and id, for example
+  `Destination 7`. A known destination keeps its name when the configuration has
+  none for it, and the rest of the configuration is taken over.
+- Action ids that the gateway sends as text are read as numbers, in the configuration
+  and in the status, so `Destination.actions` and the covers find them. A status with
+  an id that is no number is counted as error. Stored data is not affected.
 - A status request that waited for another request while a command was running now keeps
   `command_spacing`: it is sent 2 seconds after the command instead of right after it,
   when the hub answers radio busy. A command of the same destination during that wait

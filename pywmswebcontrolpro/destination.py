@@ -20,6 +20,7 @@ from .cover import Cover
 from .exceptions import WebControlProError
 from .light import Light
 from .load import Load
+from .names import first_name, usable_name
 from .refresh import (
     ERROR_RADIO_BUSY,
     RefreshCause,
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_REFRESH_RETRIES",
+    "FAULT_FOLLOW_UP_DELAYS",
     "FOLLOW_UP_DELAY",
     "MAX_FOLLOW_UPS",
     "Destination",
@@ -50,6 +52,10 @@ DEFAULT_REFRESH_RETRIES = 0
 # after this delay until two results match, at most MAX_FOLLOW_UPS times.
 FOLLOW_UP_DELAY = 30.0
 MAX_FOLLOW_UPS = 3
+
+# A reported fault is checked sooner than by the regular requests, but only a
+# few times as radio time is scarce.
+FAULT_FOLLOW_UP_DELAYS = (60.0, 300.0, 900.0)
 
 # Drive actions that get a cover, a dimming action is a percentage as well.
 _DRIVES = (
@@ -82,15 +88,19 @@ class Destination:
         self,
         control: WebControlPro,
         id: int,
-        names: list[str],
         actions: list[dict[str, Any]],
         animationType: int,
+        names: object = None,
         **kwargs: Any,
     ) -> None:
         self._control = control
         self._id = int(id)
-        self._names = names
-        self._actions = {action["id"]: Action(self, **action) for action in actions}
+        if (name := usable_name(first_name(names))) is None:
+            _LOGGER.warning("Destination %s has no name in the configuration", self._id)
+        self._name = name or f"Destination {self._id}"
+        self._actions = {
+            action.id: action for action in (Action(self, **data) for data in actions)
+        }
         self._animationType = WMS_WebControl_pro_API_animationType(animationType)
         self._drivingCause = WMS_WebControl_pro_API_drivingCause.Unknown
         self._unknownProducts: dict[int, Any] = {}
@@ -106,6 +116,7 @@ class Destination:
         # Counts the commands, a status requested before one is not taken over.
         self._commands = 0
         self._follow_ups = 0
+        self._fault_follow_ups = 0
         # A status request that waits for the other requests. A refresh
         # meanwhile joins it, its answer is newer than the call.
         self._waiting: _StatusRequest | None = None
@@ -147,18 +158,23 @@ class Destination:
     @property
     def name(self) -> str:
         """Return the name of the destination."""
-        return self._names[0]
+        return self._name
 
-    def _rename(self, names: list[str]) -> bool:
-        """Take over the names of the configuration, True if the name changed."""
-        changed = names[0] != self.name
-        self._names = names
-        return changed
+    def _rename(self, names: object) -> bool:
+        """Take over the names of the configuration, True if the name changed.
+
+        A configuration without a name keeps the known one.
+        """
+        name = usable_name(first_name(names))
+        if name is None or name == self._name:
+            return False
+        self._name = name
+        return True
 
     def _update_limits(self, actions: list[dict[str, Any]]) -> None:
         """Take over the limits of the known actions from the configuration."""
         for config in actions:
-            if action := self._actions.get(config.get("id")):
+            if action := self._actions.get(config["id"]):
                 action._update_limits(config)
 
     @property
@@ -185,9 +201,39 @@ class Destination:
         return None
 
     @property
+    def blocking(self) -> bool | None:
+        """Return True if the last report says the drive is blocked.
+
+        None if no status has reported it yet.
+        """
+        return None if self._blocking is None else bool(self._blocking)
+
+    @property
+    def heartbeat_error(self) -> bool | None:
+        """Return True if the last report says the device misses its heartbeat.
+
+        None if no status has reported it yet.
+        """
+        return None if self._heartbeatError is None else bool(self._heartbeatError)
+
+    @property
+    def fault(self) -> bool | None:
+        """Return True while a blocked drive or a heartbeat error is reported.
+
+        Only a status changes it, neither a command nor a failed request.
+        None if no status has reported either of them yet.
+        """
+        if self.blocking is None and self.heartbeat_error is None:
+            return None
+        return bool(self.blocking or self.heartbeat_error)
+
+    @property
     def available(self) -> bool:
-        """Return False while the gateway reports an error or a blocked drive."""
-        return not (self._heartbeatError or self._blocking)
+        """Return False while a fault is reported, see fault.
+
+        Commands are sent regardless, do not use it to lock out operation.
+        """
+        return not self.fault
 
     @property
     def status(self) -> Mapping[str, Any]:
@@ -240,9 +286,9 @@ class Destination:
         gets the outcome or the error of that request instead of sending its own.
 
         A cancelled caller leaves the request to the others. The last one
-        cancels a request or retry that still waits to be sent. A request at the hub runs
-        to the end, so its answer is taken over and stored, and only then that
-        caller gets its CancelledError.
+        cancels a request or retry that still waits to be sent. A request at the
+        hub runs to the end, so its answer is taken over and stored, and only
+        then that caller gets its CancelledError.
         """
         if not raise_on_error and (request := self._waiting) is not None:
             _LOGGER.debug("Status of %s (%s) joins the waiting request", self, self._id)
@@ -316,16 +362,23 @@ class Destination:
         self._record(result, cause, duration)
         if result is not RefreshResult.OK:
             self._follow_ups = 0
-            outcome = RefreshOutcome(result)
+            # After a command its own request goes on with the checks.
+            outcome = RefreshOutcome(
+                result,
+                follow_up=self._fault_follow_up()
+                if self._commands == commands
+                else None,
+            )
         elif self._commands != commands:
             outcome = RefreshOutcome(result, values, outdated=True)
         else:
             measurements = self._take_over(values)
+            delays = (self._follow_up(measurements), self._fault_follow_up())
             outcome = RefreshOutcome(
                 result,
                 values,
                 MappingProxyType(measurements),
-                follow_up=self._follow_up(measurements),
+                follow_up=min((d for d in delays if d is not None), default=None),
             )
         _LOGGER.debug(
             "Status of %s (%s), %s: %s %s, %s",
@@ -411,6 +464,15 @@ class Destination:
             self._follow_ups = 0
         return None
 
+    def _fault_follow_up(self) -> float | None:
+        """Return the delay to check a reported fault again, None to leave it."""
+        if not self.fault:
+            self._fault_follow_ups = 0
+        elif self._fault_follow_ups < len(FAULT_FOLLOW_UP_DELAYS):
+            self._fault_follow_ups += 1
+            return FAULT_FOLLOW_UP_DELAYS[self._fault_follow_ups - 1]
+        return None
+
     async def _request_status(
         self,
         retries: int,
@@ -459,7 +521,7 @@ class Destination:
 
         try:
             values = self._apply_status(status)
-        except (AttributeError, KeyError, TypeError) as err:
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
             _LOGGER.debug("Unexpected status for %s (%s): %r", self, self._id, err)
             return RefreshResult.ERROR, {}, duration, commands
         if values is None:
@@ -474,7 +536,9 @@ class Destination:
         values: dict[int, dict[str, Any]] = {}
         refreshed = False
         for detail in status.get("details") or ():
-            if detail.get("destinationId") != self._id or "data" not in detail:
+            # Ids can arrive as text, actions are keyed by number.
+            dest_id = detail.get("destinationId")
+            if dest_id not in (self._id, str(self._id)) or "data" not in detail:
                 continue
 
             refreshed = True
@@ -489,7 +553,7 @@ class Destination:
                 self._blocking = data["blocking"]
 
             for product in data.get("productData", []):
-                action_id = product["actionId"]
+                action_id = int(product["actionId"])
                 if action_id in self._actions and "value" in product:
                     values[action_id] = dict(product["value"])
                     continue
