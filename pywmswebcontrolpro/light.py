@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from .action import Action
 from .switching import SwitchedDevice
-from .travel import valid_percentage
+from .travel import round_half_up, valid_percentage
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -52,5 +52,5 @@ class Light(SwitchedDevice):
             raise NotImplementedError(f"{self} cannot dim")
         if not 0 <= percentage <= 100:
             raise ValueError(f"Brightness must be from 0 to 100: {percentage}")
-        value = round(percentage)
+        value = round_half_up(percentage)
         return await self._send(self._dimming, {PERCENTAGE: value}, on=value > 0)

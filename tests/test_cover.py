@@ -500,6 +500,89 @@ async def test_hub_gets_whole_numbers(cover: Cover, gateway: FakeGateway) -> Non
 
 
 @pytest.mark.parametrize(
+    ("percentage", "sent"),
+    [(0, 0), (0.5, 1), (2.5, 3), (50.5, 51), (99.5, 100), (100, 100)],
+)
+async def test_percentage_rounds_a_half_up(
+    cover: Cover, gateway: FakeGateway, percentage: float, sent: int
+) -> None:
+    await cover.move(percentage, rotation=0)
+
+    assert commands(gateway) == [[drive(sent), rotate(0)]]
+
+
+@pytest.mark.parametrize(
+    "percentage",
+    [-1, -0.1, 100.1, 150, float("nan"), float("inf"), float("-inf")],
+)
+async def test_percentage_outside_the_range_is_refused(
+    cover: Cover, gateway: FakeGateway, percentage: float
+) -> None:
+    before = cover.model.snapshot()
+
+    with pytest.raises(ValueError, match="Percentage must be from 0 to 100"):
+        await cover.move(percentage)
+
+    assert not commands(gateway)
+    assert cover.model.snapshot() == before
+    assert cover.drive_target is None
+
+
+ROUNDED_ROTATIONS = [
+    (-127, -127),
+    (-126.5, -126),
+    (-3.5, -3),
+    (-1.5, -1),
+    (-0.5, 0),
+    (0.5, 1),
+    (2.5, 3),
+    (126.5, 127),
+    (127, 127),
+    (200, 200),
+]
+
+
+@pytest.mark.parametrize(("rotation", "sent"), ROUNDED_ROTATIONS)
+async def test_rotation_rounds_a_half_up(
+    cover: Cover, gateway: FakeGateway, rotation: float, sent: int
+) -> None:
+    await cover.set_rotation(rotation)
+
+    assert commands(gateway) == [[rotate(sent)]]
+
+
+@pytest.mark.parametrize(("rotation", "sent"), ROUNDED_ROTATIONS)
+async def test_rotation_of_a_move_rounds_a_half_up(
+    cover: Cover, gateway: FakeGateway, rotation: float, sent: int
+) -> None:
+    await cover.move(70, rotation=rotation)
+
+    assert commands(gateway) == [[drive(70), rotate(sent)]]
+
+
+@pytest.mark.parametrize("rotation", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize(
+    "command",
+    [Cover.set_rotation, lambda cover, rotation: cover.move(70, rotation)],
+    ids=["set_rotation", "move"],
+)
+async def test_rotation_that_is_no_number_is_refused(
+    cover: Cover,
+    gateway: FakeGateway,
+    command: Callable[[Cover, float], Awaitable[float]],
+    rotation: float,
+) -> None:
+    before = cover.model.snapshot()
+
+    with pytest.raises(ValueError, match="Rotation must be a finite number"):
+        await command(cover, rotation)
+
+    assert not commands(gateway)
+    assert cover.model.snapshot() == before
+    assert cover.drive_target is None
+
+
+@pytest.mark.parametrize(
     ("command", "rotation"),
     [("open_slats", 0), ("close_slats", 75)],
 )

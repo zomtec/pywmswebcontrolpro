@@ -13,7 +13,6 @@ destination stops both.
 """
 
 import logging
-import math
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
@@ -27,7 +26,9 @@ from .settings import TravelDirection
 from .travel import (
     CoverModel,
     Measurement,
+    checked_rotation,
     clamp_percent,
+    round_half_up,
     valid_percentage,
     valid_rotation,
 )
@@ -166,18 +167,22 @@ class Cover:
         opens fully and the maximum when it closes fully like the hub does,
         the rotation sent with the running drive. Otherwise it sends none and
         the motor turns the slats back to the rotation before the drive. A
-        rotation for a drive without slats raises NotImplementedError.
+        rotation for a drive without slats raises NotImplementedError. A
+        percentage outside 0 to 100 or a rotation that is no finite number
+        raises ValueError and nothing is sent.
         """
+        if not 0 <= percentage <= 100:
+            raise ValueError(f"Percentage must be from 0 to 100: {percentage}")
+        value: int | None = None
+        if rotation is not None:
+            self._require_rotation()
+            value = checked_rotation(rotation)
 
         async def command() -> float:
-            turn: int | None = None
-            remember = False
-            if rotation is not None:
-                self._require_rotation()
-                turn, remember = round(rotation), True
-            elif self._rotation is not None:
+            turn = value
+            if turn is None and self._rotation is not None:
                 turn = self._rotation_for_move(percentage)
-            return await self._move(percentage, turn, remember)
+            return await self._move(percentage, turn, value is not None)
 
         return await self._dest._run_command(command)
 
@@ -190,9 +195,12 @@ class Cover:
         return await self.move(100)
 
     async def set_rotation(self, rotation: float) -> float:
-        """Turn the slats to a rotation in degrees."""
+        """Turn the slats to a rotation in degrees.
+
+        Raises ValueError for a rotation that is no finite number.
+        """
         self._require_rotation()
-        return await self._turn(round(rotation))
+        return await self._turn(checked_rotation(rotation))
 
     async def open_slats(self) -> float:
         """Turn the slats to the open rotation of the limits in use."""
@@ -293,9 +301,9 @@ class Cover:
             return recent
         minimum, maximum = self._require_rotation().rotation_range
         if percentage == 0:
-            return math.floor(minimum + 0.5)
+            return round_half_up(minimum)
         if percentage == 100:
-            return math.floor(maximum + 0.5)
+            return round_half_up(maximum)
         # The motor turns the slats back by itself, sending it is not needed.
         return None if self.model.turns_back else self.model.pending_rotation
 
@@ -349,7 +357,7 @@ class Cover:
     async def _send(self, percentage: float | None, rotation: int | None) -> None:
         actions = ActionList(self._dest._control)
         if percentage is not None:
-            actions += self._drive.prep(percentage=round(percentage))
+            actions += self._drive.prep(percentage=round_half_up(percentage))
         if rotation is not None:
             actions += self._require_rotation().prep(rotation=rotation)
         now = monotonic()
@@ -357,7 +365,7 @@ class Cover:
         for cover in self._dest._covers.values():
             if cover is not self and (target := cover._running_drive(now)) is not None:
                 _LOGGER.debug("%s: running drive to %s sent again", cover, target)
-                actions += cover.drive.prep(percentage=round(target))
+                actions += cover.drive.prep(percentage=round_half_up(target))
         self._dest._start_command()
         await actions()
 
