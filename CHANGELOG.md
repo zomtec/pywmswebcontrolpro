@@ -7,6 +7,12 @@
 
 Fixes:
 
+- `Cover.move()` raises `ValueError` for a percentage outside 0 to 100 instead of
+  sending it to the hub, and `Cover.move()` and `Cover.set_rotation()` raise it for a
+  rotation that is no finite number. The rotation limits are not checked, as before.
+- `Cover` and `Light` round a half up, like `SlatRotation` and measured values, instead
+  of to the even number: a rotation of 0.5 is sent as 1 instead of 0, a percentage of
+  50.5 as 51 instead of 50. Whole numbers are not affected.
 - A room that names a destination or a scene which the gateway does not deliver no
   longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
   so the diagnostics work. The two properties leave such an id out, `diag()` lists it

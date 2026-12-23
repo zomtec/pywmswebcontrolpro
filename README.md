@@ -293,7 +293,9 @@ with commands that keep the two together:
   commands, `apply_measurement` stores a change at once. `Destination.refresh()`
   applies the measured values itself, `apply_measurement` is for values from elsewhere.
   The hub takes whole numbers, so the percentage and the rotation are rounded when they
-  are sent.
+  are sent, a half rounds up. A percentage outside 0 to 100 or a rotation that is no
+  finite number raises `ValueError`, nothing is sent then. The rotation limits are not
+  checked.
 - A command counts as running while the model drives the cover or turns the slats and
   up to 0.5 seconds after (travel or turn times that are a bit too short). Without a
   travel or turn time (0 seconds) it counts as running up to 0.5 seconds after the hub
@@ -367,8 +369,8 @@ load switch. Both raise `NotImplementedError` if the destination has no such swi
   accepted command, whichever came last, also when no status came through before, for
   example after a radio busy answer. They are None while neither is known. The
   brightness of a light without dimming is always None.
-- The hub takes whole numbers, so the brightness is rounded when it is sent. Dimming to
-  a brightness above 0 assumes the light on, to 0 off.
+- The hub takes whole numbers, so the brightness is rounded when it is sent, a half
+  rounds up. Dimming to a brightness above 0 assumes the light on, to 0 off.
 - Commands wait for the other commands of the destination, like the cover commands.
 
 ## Slats without a slat drive, identify and scenes

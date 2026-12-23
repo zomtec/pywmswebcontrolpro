@@ -1,12 +1,11 @@
 """Commands of slats that only turn, a destination without a slat drive."""
 
 import logging
-import math
 from typing import TYPE_CHECKING
 
 from .action import Action
 from .const import WMS_WebControl_pro_API_responseType
-from .travel import TravelSettings, valid_rotation
+from .travel import TravelSettings, checked_rotation, valid_rotation
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -58,9 +57,7 @@ class SlatRotation:
         A half degree rounds up, like a measured rotation. Raises ValueError
         for a rotation that is no finite number.
         """
-        if not math.isfinite(rotation):
-            raise ValueError(f"Rotation must be a finite number: {rotation}")
-        value = math.floor(rotation + 0.5)
+        value = checked_rotation(rotation)
 
         async def command() -> float:
             self._dest._start_command()
