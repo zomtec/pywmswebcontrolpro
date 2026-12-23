@@ -7,14 +7,22 @@
 
 Fixes:
 
+- The `NotImplementedError` of `Destination.action` names the description and type that
+  were searched for. It showed `*` for `AwningDrive` and `Percentage`, which have the
+  value 0.
 - A room that names a destination or a scene which the gateway does not deliver no
   longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
   so the diagnostics work. The two properties leave such an id out, `diag()` lists it
   with `None` as name.
+- `WebControlPro.refresh()` takes over changed `minValue` and `maxValue` of the actions
+  of known destinations. Limits of a corrected firmware apply without a new client. Only
+  finite limits with the minimum below the maximum are taken over. Set and learned
+  rotation limits keep priority. The workaround for -127 and 127 is
+  unchanged.
 - A destination, scene or room without a name no longer makes the configuration fail
   or raises an `IndexError` later. It is named after its kind and id, for example
-  `Destination 7`. This also applies to a destination that is already known, which
-  kept its old name before while the whole configuration was rejected.
+  `Destination 7`. A known destination keeps its name when the configuration has
+  none for it, and the rest of the configuration is taken over.
 - Action ids that the gateway sends as text are read as numbers, in the configuration
   and in the status, so `Destination.actions` and the covers find them. A status with
   an id that is no number is counted as error. Stored data is not affected.

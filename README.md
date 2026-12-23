@@ -257,8 +257,22 @@ which `Action` uses for its limits:
 - A learned limit is stored as an overwrite too, so learned and set limits cannot be
   told apart. `Action.reset_rotation_range` removes both.
 
-The workaround ends by itself when a firmware reports other limits. It can be removed
-from the library once such a firmware is available.
+### After a firmware with correct limits
+
+The workaround ends by itself when a firmware reports other limits than -127 and 127:
+
+- The new limits apply with the next `WebControlPro.refresh()`, which reads the
+  configuration. A new client is not needed. `Action.reported_rotation_range` returns
+  them. Limits that are no range (missing, not finite or minimum not below maximum) are
+  ignored, the known ones stay.
+- Limits that were set or learned before still have priority, each of minimum and
+  maximum on its own. This also holds when the firmware reports a narrower range than
+  such a limit.
+- `Action.reset_rotation_range` removes them for one rotation action, from then on the
+  limits of the hub are used. Call it for every rotation action that had a limit set or
+  learned, `Action.diag()` lists these limits as `overwrites`.
+
+The workaround can be removed from the library once such a firmware is available.
 
 ## Open and closed slats
 

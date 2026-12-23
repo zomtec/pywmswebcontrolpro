@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Any
 
-from .names import first_name, name_or_fallback
+from .names import first_name, usable_name
 from .room import Room
 from .travel import TravelSettings
 
@@ -27,7 +27,7 @@ class Scene:
     ) -> None:
         self._control = control
         self._id = int(id)
-        self._name = name_or_fallback(first_name(names), "Scene", self._id)
+        self._name = usable_name(first_name(names)) or f"Scene {self._id}"
 
     def __str__(self) -> str:
         return self.name

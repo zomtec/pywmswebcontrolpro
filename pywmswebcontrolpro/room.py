@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Any
 
-from .names import name_or_fallback
+from .names import usable_name
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -28,7 +28,7 @@ class Room:
     ) -> None:
         self._control = control
         self._id = int(id)
-        self._name = name_or_fallback(name, "Room", self._id)
+        self._name = usable_name(name) or f"Room {self._id}"
         self._destination_ids = [int(dest_id) for dest_id in destinations]
         self._scene_ids = [int(scene_id) for scene_id in scenes]
 

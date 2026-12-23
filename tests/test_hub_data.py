@@ -1,7 +1,6 @@
 """Tests of names and ids that the gateway delivers incomplete or as text."""
 
 import json
-import logging
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
@@ -71,25 +70,20 @@ async def test_new_without_name(
 
 
 @pytest.mark.parametrize("name", NO_NAME)
-async def test_known_loses_its_name(
-    make_control: ControlFactory,
-    gateway: FakeGateway,
-    caplog: pytest.LogCaptureFixture,
-    name: dict[str, Any],
+async def test_known_keeps_its_name(
+    make_control: ControlFactory, gateway: FakeGateway, name: dict[str, Any]
 ) -> None:
-    """A known destination is read like a new one, the change is logged once."""
+    """A known destination keeps its name, the configuration is taken over."""
     control = make_control()
     await control.refresh()
     gateway.config = _config(name)
 
-    with caplog.at_level(logging.WARNING):
-        changes = await control.refresh()
-        again = await control.refresh()
+    changes = await control.refresh()
 
-    assert changes == ConfigChanges(renamed=frozenset({DEST_ID}))
-    assert again == ConfigChanges()
-    assert control.dests[DEST_ID].name == f"Destination {DEST_ID}"
-    assert caplog.text.count(f"Destination {DEST_ID} has no name") == 1
+    assert changes == ConfigChanges()
+    assert control.dests[DEST_ID].name == "Shutter"
+    assert control.config == gateway.config
+    assert list(control.scenes) == [SCENE_ID]
 
 
 @pytest.mark.parametrize(
@@ -164,6 +158,40 @@ async def test_action_ids_as_text(
     assert dest.actions[ACTION_ID].values == {"percentage": 40}
     cover = dest.cover(WMS_WebControl_pro_API_actionDescription.SlatDrive)
     assert cover.model.percentage == 40
+
+
+async def test_new_limits_with_text_ids(
+    make_control: ControlFactory, gateway: FakeGateway
+) -> None:
+    """A known action with a text id takes over new limits."""
+    gateway.config = _text_id_config()
+    control = make_control()
+    await control.refresh()
+    gateway.config = _text_id_config()
+    gateway.config["destinations"][0]["actions"][1] |= {
+        "minValue": -60,
+        "maxValue": 60,
+    }
+
+    await control.refresh()
+
+    assert control.dests[DEST_ID].actions[ROTATION_ID].rotation_range == (-60, 60)
+
+
+async def test_action_id_no_number_of_a_known_destination(
+    make_control: ControlFactory, gateway: FakeGateway
+) -> None:
+    """A known destination with such an id leaves the configuration unchanged."""
+    control = make_control()
+    await control.refresh()
+    config = control.config
+    gateway.config = deepcopy(CONFIG)
+    gateway.config["destinations"][0]["actions"][0]["id"] = "x"
+
+    with pytest.raises(WebControlProResponseError):
+        await control.refresh()
+
+    assert control.config == config
 
 
 async def test_action_id_no_number_in_config(

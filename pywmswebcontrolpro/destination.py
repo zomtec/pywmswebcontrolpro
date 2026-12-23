@@ -19,7 +19,7 @@ from .cover import Cover
 from .exceptions import WebControlProError
 from .light import Light
 from .load import Load
-from .names import first_name, name_or_fallback
+from .names import first_name, usable_name
 from .refresh import (
     ERROR_RADIO_BUSY,
     RefreshCause,
@@ -77,9 +77,9 @@ class Destination:
     ) -> None:
         self._control = control
         self._id = int(id)
-        self._name = self._read_name(names)
-        if first_name(names) != self._name:
-            self._warn_no_name()
+        if (name := usable_name(first_name(names))) is None:
+            _LOGGER.warning("Destination %s has no name in the configuration", self._id)
+        self._name = name or f"Destination {self._id}"
         self._actions = {
             action.id: action for action in (Action(self, **data) for data in actions)
         }
@@ -141,21 +141,22 @@ class Destination:
         """Return the name of the destination."""
         return self._name
 
-    def _read_name(self, names: object) -> str:
-        return name_or_fallback(first_name(names), "Destination", self._id)
-
-    def _warn_no_name(self) -> None:
-        _LOGGER.warning("Destination %s has no name in the configuration", self._id)
-
     def _rename(self, names: object) -> bool:
-        """Take over the names of the configuration, True if the name changed."""
-        name = self._read_name(names)
-        if name == self._name:
+        """Take over the names of the configuration, True if the name changed.
+
+        A configuration without a name keeps the known one.
+        """
+        name = usable_name(first_name(names))
+        if name is None or name == self._name:
             return False
         self._name = name
-        if first_name(names) != name:
-            self._warn_no_name()
         return True
+
+    def _update_limits(self, actions: list[dict[str, Any]]) -> None:
+        """Take over the limits of the known actions from the configuration."""
+        for config in actions:
+            if action := self._actions.get(config["id"]):
+                action._update_limits(config)
 
     @property
     def actions(self) -> Mapping[int, Action]:
@@ -508,10 +509,9 @@ class Destination:
                 actionType is None or actionType == action.actionType
             ):
                 return action
-        description = actionDescription.name if actionDescription else "*"
-        type_name = actionType.name if actionType else "*"
+        type_name = "*" if actionType is None else actionType.name
         raise NotImplementedError(
-            f"Failed to find action with description {description} "
+            f"Failed to find action with description {actionDescription.name} "
             f"and type {type_name} in {self} ({self._id})"
         )
 

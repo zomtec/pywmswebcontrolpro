@@ -2,7 +2,7 @@
 
 __all__ = [
     "first_name",
-    "name_or_fallback",
+    "usable_name",
 ]
 
 
@@ -11,8 +11,8 @@ def first_name(names: object) -> object:
     return names[0] if isinstance(names, list) and names else None
 
 
-def name_or_fallback(name: object, kind: str, id: int) -> str:
-    """Return the name as text, or one made of kind and id if it is empty."""
-    if name is not None and (text := str(name)).strip():
-        return text
-    return f"{kind} {id}"
+def usable_name(name: object) -> str | None:
+    """Return the name as text, None if it is missing or blank."""
+    if name is None or not (text := str(name)).strip():
+        return None
+    return text
