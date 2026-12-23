@@ -5,6 +5,13 @@
 - The package metadata links to the repository and the changelog, so PyPI shows
   them as project links.
 
+Fixes:
+
+- A room that names a destination or a scene which the gateway does not deliver no
+  longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
+  so the diagnostics work. The two properties leave such an id out, `diag()` lists it
+  with `None` as name.
+
 ## 0.11.0
 
 Breaking changes:
