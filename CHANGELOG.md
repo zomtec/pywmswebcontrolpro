@@ -2,8 +2,19 @@
 
 ## Unreleased
 
+- The package metadata links to the repository and the changelog, so PyPI shows
+  them as project links.
+
 Fixes:
 
+- A room that names a destination or a scene which the gateway does not deliver no
+  longer raises a `KeyError` in `Room.destinations`, `Room.scenes` and `Room.diag()`,
+  so the diagnostics work. The two properties leave such an id out, `diag()` lists it
+  with `None` as name.
+- A status request that waited for another request while a command was running now keeps
+  `command_spacing`: it is sent 2 seconds after the command instead of right after it,
+  when the hub answers radio busy. A command of the same destination during that wait
+  skips it, and the wait is no longer part of the answer time in the statistics.
 - A command whose caller is cancelled while it is sent, for example by a stopped Home
   Assistant script, is no longer lost for the movement model: sending, model and
   stored state run to the end before the caller gets its `CancelledError`. A command

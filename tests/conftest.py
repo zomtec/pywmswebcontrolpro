@@ -110,9 +110,14 @@ class FakeRequest:
     """Async context manager returned by the fake session."""
 
     def __init__(
-        self, answer: Any, delay: float = 0, gateway: FakeGateway | None = None
+        self,
+        answer: Any,
+        delay: float = 0,
+        gateway: FakeGateway | None = None,
+        gate: asyncio.Event | None = None,
     ) -> None:
         self._answer = answer
+        self._gate = gate
         self._delay = delay
         self._gateway = gateway
 
@@ -125,6 +130,8 @@ class FakeRequest:
             )
         if self._delay:
             await asyncio.sleep(self._delay)
+        if self._gate is not None:
+            await self._gate.wait()
         if isinstance(self._answer, Exception):
             raise self._answer
         if isinstance(self._answer, BadBody):
@@ -152,6 +159,8 @@ class FakeGateway:
         # Seconds the gateway takes to answer a command or a status request.
         self.command_delay = 0.0
         self.status_delay = 0.0
+        # A command is answered only once the event is set.
+        self.command_gate: asyncio.Event | None = None
         # Requests the gateway works on at the same time, and the most of them.
         self.in_flight = 0
         self.most_in_flight = 0
@@ -165,7 +174,9 @@ class FakeGateway:
             return FakeRequest(self.config)
         if json["command"] == "getStatus":
             return FakeRequest(self.status_answers.pop(0), self.status_delay, self)
-        return FakeRequest(self.command_answer, self.command_delay, self)
+        return FakeRequest(
+            self.command_answer, self.command_delay, self, self.command_gate
+        )
 
     @property
     def status_requests(self) -> int:

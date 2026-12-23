@@ -61,25 +61,34 @@ class Room:
 
     @property
     def destinations(self) -> dict[int, Destination]:
-        """Return the destinations of the room by id."""
+        """Return the destinations of the room that the gateway delivers, by id."""
         return {
-            dest_id: self._control.dests[dest_id] for dest_id in self._destination_ids
+            dest_id: self._control.dests[dest_id]
+            for dest_id in self._destination_ids
+            if dest_id in self._control.dests
         }
 
     @property
     def scenes(self) -> dict[int, Scene]:
-        """Return the scenes of the room by id."""
+        """Return the scenes of the room that the gateway delivers, by id."""
         return {
-            scene_id: self._control.scenes[scene_id] for scene_id in self._scene_ids
+            scene_id: self._control.scenes[scene_id]
+            for scene_id in self._scene_ids
+            if scene_id in self._control.scenes
         }
 
     # --- Public methods ---
 
     def diag(self) -> dict[str, Any]:
-        """Return the room for the diagnostics."""
+        """Return the room for the diagnostics.
+
+        An id that the gateway does not deliver has no name.
+        """
         return {
             "id": self.id,
             "name": self.name,
-            "destinations": {dest.id: dest.name for dest in self.destinations.values()},
-            "scenes": {scene.id: scene.name for scene in self.scenes.values()},
+            "destinations": dict.fromkeys(self._destination_ids)
+            | {dest.id: dest.name for dest in self.destinations.values()},
+            "scenes": dict.fromkeys(self._scene_ids)
+            | {scene.id: scene.name for scene in self.scenes.values()},
         }
