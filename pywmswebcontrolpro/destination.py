@@ -19,6 +19,7 @@ from .cover import Cover
 from .exceptions import WebControlProError
 from .light import Light
 from .load import Load
+from .names import first_name, usable_name
 from .refresh import (
     ERROR_RADIO_BUSY,
     RefreshCause,
@@ -69,15 +70,19 @@ class Destination:
         self,
         control: WebControlPro,
         id: int,
-        names: list[str],
         actions: list[dict[str, Any]],
         animationType: int,
+        names: object = None,
         **kwargs: Any,
     ) -> None:
         self._control = control
         self._id = int(id)
-        self._names = names
-        self._actions = {action["id"]: Action(self, **action) for action in actions}
+        if (name := usable_name(first_name(names))) is None:
+            _LOGGER.warning("Destination %s has no name in the configuration", self._id)
+        self._name = name or f"Destination {self._id}"
+        self._actions = {
+            action.id: action for action in (Action(self, **data) for data in actions)
+        }
         self._animationType = WMS_WebControl_pro_API_animationType(animationType)
         self._drivingCause = WMS_WebControl_pro_API_drivingCause.Unknown
         self._unknownProducts: dict[int, Any] = {}
@@ -134,18 +139,23 @@ class Destination:
     @property
     def name(self) -> str:
         """Return the name of the destination."""
-        return self._names[0]
+        return self._name
 
-    def _rename(self, names: list[str]) -> bool:
-        """Take over the names of the configuration, True if the name changed."""
-        changed = names[0] != self.name
-        self._names = names
-        return changed
+    def _rename(self, names: object) -> bool:
+        """Take over the names of the configuration, True if the name changed.
+
+        A configuration without a name keeps the known one.
+        """
+        name = usable_name(first_name(names))
+        if name is None or name == self._name:
+            return False
+        self._name = name
+        return True
 
     def _update_limits(self, actions: list[dict[str, Any]]) -> None:
         """Take over the limits of the known actions from the configuration."""
         for config in actions:
-            if action := self._actions.get(config.get("id")):
+            if action := self._actions.get(config["id"]):
                 action._update_limits(config)
 
     @property
@@ -407,7 +417,7 @@ class Destination:
 
         try:
             values = self._apply_status(status)
-        except (AttributeError, KeyError, TypeError) as err:
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
             _LOGGER.debug("Unexpected status for %s (%s): %r", self, self._id, err)
             return RefreshResult.ERROR, {}, duration, commands
         if values is None:
@@ -422,7 +432,9 @@ class Destination:
         values: dict[int, dict[str, Any]] = {}
         refreshed = False
         for detail in status.get("details") or ():
-            if detail.get("destinationId") != self._id or "data" not in detail:
+            # Ids can arrive as text, actions are keyed by number.
+            dest_id = detail.get("destinationId")
+            if dest_id not in (self._id, str(self._id)) or "data" not in detail:
                 continue
 
             refreshed = True
@@ -437,7 +449,7 @@ class Destination:
                 self._blocking = data["blocking"]
 
             for product in data.get("productData", []):
-                action_id = product["actionId"]
+                action_id = int(product["actionId"])
                 if action_id in self._actions and "value" in product:
                     values[action_id] = dict(product["value"])
                     continue

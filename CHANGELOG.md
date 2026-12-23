@@ -25,6 +25,13 @@ Fixes:
   finite limits with the minimum below the maximum are taken over. Set and learned
   rotation limits keep priority. The workaround for -127 and 127 is
   unchanged.
+- A destination, scene or room without a name no longer makes the configuration fail
+  or raises an `IndexError` later. It is named after its kind and id, for example
+  `Destination 7`. A known destination keeps its name when the configuration has
+  none for it, and the rest of the configuration is taken over.
+- Action ids that the gateway sends as text are read as numbers, in the configuration
+  and in the status, so `Destination.actions` and the covers find them. A status with
+  an id that is no number is counted as error. Stored data is not affected.
 - A status request that waited for another request while a command was running now keeps
   `command_spacing`: it is sent 2 seconds after the command instead of right after it,
   when the hub answers radio busy. A command of the same destination during that wait
