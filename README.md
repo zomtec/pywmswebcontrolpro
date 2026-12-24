@@ -74,9 +74,9 @@ state through the facades and their properties, `Action.values` and `Action.conf
 read-only. `Action.prep()` and calling an action send a raw command that no facade
 covers; the facades do not know about it.
 
-Until version 1.0 the API may change with a minor version (0.x.0), never with a patch
-version (0.x.y). Every change that can break an application is listed under "Breaking
-changes" in `CHANGELOG.md`.
+The versions follow [semantic versioning](https://semver.org): the public API only
+changes incompatibly with a new major version. Every change that can break an application
+is listed under "Breaking changes" in `CHANGELOG.md`.
 
 ## Status refresh
 
