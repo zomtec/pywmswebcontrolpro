@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.12.0rc1
+## 1.0.0
+
+First stable version. It contains all changes since 0.11.0, from now on the versions
+follow semantic versioning.
 
 Breaking changes:
 
