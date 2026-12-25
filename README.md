@@ -187,7 +187,8 @@ The bodies are JSON combined with a mask, a list of numbers in a script of the w
 The library contains no mask, it reads the one of the hub from there when it needs it
 for the first time (about 25 seconds, commands do not wait for it) and stores it in the
 `persist` directory. `WebControlPro.prepare_web_interface()` does this ahead of the
-first radio busy answer, for example in the background after the start. When a request
+first radio busy answer, for example in the background after the start. It also reads
+the rotation limits, see "Rotation limits of slat drives (firmware bug)". When a request
 fails and the mask does not fit any more, for example after a new firmware, it is read
 again and the request repeated. Only if that does not help either, the request counts as
 failed. The tables of the hub that assign a serial number to each destination are read
@@ -348,6 +349,23 @@ which `Action` uses for its limits:
   in `settings.json`.
 - A learned limit is stored as an overwrite too, so learned and set limits cannot be
   told apart. `Action.reset_rotation_range` removes both.
+
+### Limits from the web interface
+
+The device table that the web page of the hub reads has the real limits, on the hub with
+8 slat drives -75 and 75 for each of them. With
+`WebControlPro(web_interface_fallback=True)` the library takes them from there:
+
+- `WebControlPro.prepare_web_interface()` reads them, call it once after the start.
+  Otherwise they are read with the first radio busy answer of a slat drive, and again
+  after a change of the destinations. The hub answers this without the radio.
+- They replace the limits that were set or learned and are stored like these in
+  `settings.json`, so they also apply when the web interface does not answer or is
+  switched off later. `Action.reset_rotation_range` removes them.
+- A destination with several drives gets the limits of its first drive, as on the web
+  page.
+- Limits that are not set, no range or the wrong -127 and 127 are ignored, the ones in
+  use stay.
 
 ### After a firmware with correct limits
 

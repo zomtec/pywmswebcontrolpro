@@ -1,4 +1,4 @@
-"""Status of a slat drive over the interface of the web page of the gateway.
+"""Status and limits of slats over the interface of the web page of the gateway.
 
 The web page in the gateway does not use the local API but /postMessage. In
 measurements it got a status where the API answered radio busy most of the
@@ -25,8 +25,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from aiohttp import ClientError, ClientResponseError, ClientTimeout
 
+from .const import WMS_WebControl_pro_API_actionDescription
 from .exceptions import WebControlProError
 from .names import first_name
+from .settings import ROTATION_LIMIT_REPORTED_BY_BUG
 
 if TYPE_CHECKING:
     from .webcontrol import WebControlPro
@@ -70,11 +72,14 @@ _STATUS_LENGTH = 7
 _NO_VALUE = 255
 _ROTATION_OFFSET = 127
 
-# Tables of the gateway: the devices with their serial numbers and the
+# Tables of the gateway: the devices with their serial numbers and rotation
+# limits, which are right here unlike those of the API, and the
 # channels, which are the destinations of the API in the same order.
 _DEVICE_BLOCK = 42
 _DEVICE_SIZE = 64
 _DEVICE_COUNT = 200
+_DEVICE_ROTATION_MIN = 19
+_DEVICE_ROTATION_MAX = 20
 _CHANNEL_BLOCK = 50
 _CHANNEL_SIZE = 188
 _CHANNEL_COUNT = 300
@@ -92,6 +97,15 @@ class WebStatus:
 
     percentage: float | None
     rotation: int | None
+
+
+@dataclass(frozen=True)
+class _Drive:
+    """The first device of a destination in the tables of the gateway."""
+
+    serial: int
+    # Minimum and maximum in degrees, None if the gateway stores no real range.
+    rotation_range: tuple[int, int] | None
 
 
 class _RequestFailedError(Exception):
@@ -118,8 +132,8 @@ class WebInterface:
     def __init__(self, control: WebControlPro) -> None:
         """Create a client that takes turns with the requests of the API."""
         self._control = control
-        # Serial number of the first drive of each destination, once read.
-        self._serials: dict[int, int] = {}
+        # First drive of each destination, once read.
+        self._drives: dict[int, _Drive] = {}
         self._mask = b""
         # Several destinations that need the mask read it only once.
         self._mask_lock = asyncio.Lock()
@@ -134,17 +148,19 @@ class WebInterface:
         return self._last_failure if self._failures >= MAX_FAILURES else None
 
     def forget_drives(self) -> None:
-        """Read the serial numbers again with the next status."""
-        self._serials = {}
+        """Read the tables of the gateway again with the next status."""
+        self._drives = {}
 
     async def prepare(self) -> bool:
-        """Read the mask if none is stored that fits, True if it is known.
+        """Read the mask if none is stored that fits, and the rotation limits.
 
-        A failure is not counted, the next status tries it again.
+        Returns True if both worked. A failure is not counted, the next status
+        tries it again.
         """
         try:
             await self._update_mask()
-        except _RequestFailedError as err:
+            await self._look_up_drives()
+        except (_RequestFailedError, WebControlProError) as err:
             _LOGGER.debug("Web interface of %s: %s", self._control.host, err)
             return False
         return True
@@ -198,9 +214,9 @@ class WebInterface:
         skip: Callable[[], bool],
     ) -> tuple[WebStatus | None, float] | None:
         """Request the status once, see status."""
-        if dest_id not in self._serials:
-            self._serials = await self._read_serials()
-        serial = self._serials[dest_id]
+        if dest_id not in self._drives:
+            await self._look_up_drives()
+        serial = self._drives[dest_id].serial
 
         async def send() -> WebStatus | None:
             data = await self._read(serial, _STATUS_BLOCK, _STATUS_LENGTH)
@@ -269,7 +285,7 @@ class WebInterface:
             "problem": self.problem,
             "failures": self._failures,
             "last_failure": self._last_failure,
-            "destinations": sorted(self._serials),
+            "destinations": sorted(self._drives),
         }
 
     def _failed(self, reason: str) -> None:
@@ -284,8 +300,24 @@ class WebInterface:
                 reason,
             )
 
-    async def _read_serials(self) -> dict[int, int]:
-        """Return the serial number of the first drive of each destination.
+    async def _look_up_drives(self) -> None:
+        """Read the drives and store their rotation limits.
+
+        The limits replace the ones that were set or learned before.
+        """
+        drives = await self._read_drives()
+        self._drives = drives
+        rotate = WMS_WebControl_pro_API_actionDescription.SlatRotate
+        for dest_id, dest in list(self._control.dests.items()):
+            drive = drives.get(dest_id)
+            if drive and drive.rotation_range and dest.hasAction(rotate):
+                minimum, maximum = drive.rotation_range
+                await dest.action(rotate).set_rotation_range(
+                    minimum=minimum, maximum=maximum
+                )
+
+    async def _read_drives(self) -> dict[int, _Drive]:
+        """Return the first drive of each destination.
 
         The gateway answers these requests itself without the radio.
         """
@@ -327,7 +359,7 @@ class WebInterface:
                 f"The {len(names)} channels do not match the {len(dests)} destinations"
             )
         return {
-            dest_id: _serial(devices, channel)
+            dest_id: _drive(devices, channel)
             for (dest_id, _), channel in zip(dests, channels, strict=True)
         }
 
@@ -427,9 +459,22 @@ def _text(data: bytes) -> str:
     return data.split(b"\0", 1)[0].decode("latin-1")
 
 
-def _serial(devices: bytes, channel: bytes) -> int:
-    """Return the serial number of the first device of a channel."""
+def _drive(devices: bytes, channel: bytes) -> _Drive:
+    """Return the first device of a channel."""
     # One bit for each device, the lowest one first.
     members = int.from_bytes(channel[_CHANNEL_DEVICES], "little")
     at = ((members & -members).bit_length() - 1) * _DEVICE_SIZE
-    return int.from_bytes(devices[at : at + 4], "little")
+    device = devices[at : at + _DEVICE_SIZE]
+    return _Drive(int.from_bytes(device[:4], "little"), _rotation_range(device))
+
+
+def _rotation_range(device: bytes) -> tuple[int, int] | None:
+    """Return the rotation limits of a device, None if they are no real range."""
+    raw = device[_DEVICE_ROTATION_MIN], device[_DEVICE_ROTATION_MAX]
+    minimum, maximum = (value - _ROTATION_OFFSET for value in raw)
+    if _NO_VALUE in raw or minimum >= maximum:
+        return None
+    # The whole range of the byte is what the API reports by mistake.
+    if maximum - minimum == 2 * ROTATION_LIMIT_REPORTED_BY_BUG:
+        return None
+    return minimum, maximum

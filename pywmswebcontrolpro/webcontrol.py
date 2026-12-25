@@ -99,7 +99,8 @@ class WebControlPro:
         DEFAULT_COMMAND_SPACING. stats_window is the time that the recent
         success rate of the statistics looks back. web_interface_fallback asks
         a slat drive once over the interface of the web page of the hub when
-        its status is answered with radio busy, by default it does not.
+        its status is answered with radio busy and takes the rotation limits
+        of slats from there, by default it does not.
         """
         self.stale_warning_after = stale_warning_after
         self.stats_window = stats_window
@@ -426,16 +427,21 @@ class WebControlPro:
         )
 
     async def prepare_web_interface(self) -> bool:
-        """Read the key of the web interface now if none is stored that fits.
+        """Read the key of the web interface and the rotation limits of the slats.
 
-        This takes about half a minute, commands and other status requests go
-        on meanwhile. Otherwise it is done with the first radio busy answer.
-        With a stored key it is one short request. Returns True if the key is
-        known, False if it cannot be read or is not needed: the interface is
-        switched off or the configuration that refresh read has no slat drive.
+        The key takes about half a minute if none is stored that fits, commands
+        and other status requests go on meanwhile. The rotation limits that the
+        hub stores for its drives replace the ones in use, which are stored like
+        limits that were set, see RotationLimits. Without this call both is done
+        with the first radio busy answer of a slat drive.
+
+        Returns True if both was read, False if it cannot be read or is not
+        needed: the interface is switched off or the configuration that refresh
+        read has no destination with slats.
         """
         if self._web_interface is None or not any(
             dest.hasAction(WMS_WebControl_pro_API_actionDescription.SlatDrive)
+            or dest.hasAction(WMS_WebControl_pro_API_actionDescription.SlatRotate)
             for dest in self._dests.values()
         ):
             return False
