@@ -2,7 +2,8 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,10 +15,18 @@ from pywmswebcontrolpro.const import (
 )
 from pywmswebcontrolpro.destination import Destination
 from pywmswebcontrolpro.refresh import RefreshResult
+from pywmswebcontrolpro.store import WEB_INTERFACE_FILE
 from pywmswebcontrolpro.web_interface import MAX_FAILURES
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
-from .conftest import DEST_ID, STATUS_BUSY, FakeGateway, WebBody, mask_script
+from .conftest import (
+    CONFIG as SHUTTER_CONFIG,
+    DEST_ID,
+    STATUS_BUSY,
+    FakeGateway,
+    WebBody,
+    mask_script,
+)
 from .test_cover import CONFIG, DRIVE_ID, ROTATE_ID, SLAT_DEST_ID, slat_status
 
 FIRST_SERIAL = 1000
@@ -445,3 +454,117 @@ async def test_destinations_share_the_reading_of_the_mask(
     await asyncio.gather(interface._update_mask(), interface._update_mask())
 
     assert gateway.web_downloads == ["", "a.js", "b.js"]
+
+
+@pytest.fixture
+async def restart(
+    make_control: Callable[..., WebControlPro],
+    control: WebControlPro,
+    gateway: FakeGateway,
+    tmp_path: Path,
+) -> Callable[[], Awaitable[WebControlPro]]:
+    """Return a factory for clients that share the stored data."""
+
+    async def factory() -> WebControlPro:
+        restarted = make_control(persist=str(tmp_path))
+        await restarted.refresh()
+        gateway.web_downloads.clear()
+        return restarted
+
+    return factory
+
+
+async def test_mask_is_stored_for_the_next_start(
+    restart: Callable[[], Awaitable[WebControlPro]], gateway: FakeGateway
+) -> None:
+    gateway.web_answers = [OPEN]
+    assert await (await restart()).prepare_web_interface()
+    assert gateway.web_downloads == ["", "a.js", "b.js"]
+
+    restarted = await restart()
+
+    assert await restarted.prepare_web_interface()
+    assert (await restarted.dests[SLAT_DEST_ID].refresh()).result is RefreshResult.OK
+    assert gateway.web_downloads == []
+
+
+async def test_stored_mask_is_replaced_when_it_does_not_fit(
+    restart: Callable[[], Awaitable[WebControlPro]], gateway: FakeGateway
+) -> None:
+    await (await restart()).prepare_web_interface()
+    gateway.web_mask = NEW_MASK
+    gateway.web_files["b.js"] = mask_script(NEW_MASK)
+
+    assert await (await restart()).prepare_web_interface()
+    assert gateway.web_downloads == ["", "a.js", "b.js"]
+    assert await (await restart()).prepare_web_interface()
+    assert gateway.web_downloads == []
+
+
+@pytest.mark.parametrize("content", ["", "[]", "{}", '{"key": 1}', '{"key": "?"}'])
+async def test_unreadable_stored_mask_is_read_again(
+    restart: Callable[[], Awaitable[WebControlPro]],
+    gateway: FakeGateway,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    content: str,
+) -> None:
+    (tmp_path / WEB_INTERFACE_FILE).write_text(content)
+
+    assert await (await restart()).prepare_web_interface()
+
+    assert gateway.web_downloads == ["", "a.js", "b.js"]
+    assert "Ignoring" in caplog.text
+
+
+async def test_mask_that_cannot_be_stored_is_still_used(
+    make_control: Callable[..., WebControlPro],
+    control: WebControlPro,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (tmp_path / "file").write_text("")
+    restarted = make_control(persist=str(tmp_path / "file"))
+    await restarted.refresh()
+
+    assert await restarted.prepare_web_interface()
+
+    assert "Could not write" in caplog.text
+
+
+async def test_failed_preparation_is_not_counted(
+    control: WebControlPro, gateway: FakeGateway
+) -> None:
+    gateway.web_mask = NEW_MASK
+
+    results = [await control.prepare_web_interface() for _ in range(MAX_FAILURES)]
+
+    assert results == [False] * MAX_FAILURES
+    assert control.web_interface_problem is None
+
+
+@pytest.mark.parametrize(
+    ("config", "enabled"), [(CONFIG, False), (SHUTTER_CONFIG, True)]
+)
+async def test_mask_is_not_read_without_use(
+    make_control: Callable[..., WebControlPro],
+    gateway: FakeGateway,
+    config: dict[str, Any],
+    enabled: bool,
+) -> None:
+    gateway.config = config
+    control = make_control(web_interface_fallback=enabled)
+    await control.refresh()
+
+    assert not await control.prepare_web_interface()
+
+    assert gateway.web_downloads == []
+
+
+async def test_mask_is_not_in_the_diagnostics(
+    control: WebControlPro, gateway: FakeGateway
+) -> None:
+    await control.prepare_web_interface()
+
+    assert "mask" not in control.diag()["web_interface"]
+    assert "key" not in control.diag()["web_interface"]

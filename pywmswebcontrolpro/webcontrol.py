@@ -14,6 +14,7 @@ from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeo
 
 from .action import ON_SEND
 from .const import (
+    WMS_WebControl_pro_API_actionDescription,
     WMS_WebControl_pro_API_command_action,
     WMS_WebControl_pro_API_command_getConfiguration,
     WMS_WebControl_pro_API_command_getStatus,
@@ -389,6 +390,22 @@ class WebControlPro:
                 if dest_id in known and dests[dest_id]._rename(dest.get("names"))
             ),
         )
+
+    async def prepare_web_interface(self) -> bool:
+        """Read the key of the web interface now if none is stored that fits.
+
+        This takes about half a minute and is done with the first radio busy
+        answer otherwise. With a stored key it is one short request. Returns
+        True if the key is known, False if it cannot be read or is not needed:
+        the interface is switched off or the configuration that refresh read
+        has no slat drive.
+        """
+        if self._web_interface is None or not any(
+            dest.hasAction(WMS_WebControl_pro_API_actionDescription.SlatDrive)
+            for dest in self._dests.values()
+        ):
+            return False
+        return await self._web_interface.prepare()
 
     def dest(self, name: str) -> Destination:
         """Return the destination with the given name or raise KeyError."""

@@ -8,8 +8,8 @@ and may change with every firmware, so it is only a fallback and only reads.
 
 Every body is JSON that is combined with a mask by exclusive or, a request
 without it is answered with HTTP 400. The mask is a list of numbers in a script
-of the web page. It is read from there, also again when it does not fit any
-more, so a firmware with another mask keeps working.
+of the web page. It is read from there and stored, and read again when it does
+not fit any more, so a firmware with another mask keeps working.
 """
 
 import asyncio
@@ -137,6 +137,18 @@ class WebInterface:
         """Read the serial numbers again with the next status."""
         self._serials = {}
 
+    async def prepare(self) -> bool:
+        """Read the mask if none is stored that fits, True if it is known.
+
+        A failure is not counted, the next status tries it again.
+        """
+        try:
+            await self._update_mask()
+        except _RequestFailedError as err:
+            _LOGGER.debug("Web interface of %s: %s", self._control.host, err)
+            return False
+        return True
+
     async def status(
         self,
         dest_id: int,
@@ -201,11 +213,14 @@ class WebInterface:
     async def _update_mask(self) -> None:
         """Read the mask from the web page unless the known one still fits."""
         async with self._mask_lock:
+            if not self._mask:
+                self._mask = await self._control._store.load_web_key()
             sample = await self._read_info()
             if self._mask and _decoded(sample, self._mask) is not None:
                 return
             _LOGGER.debug("Reading the mask of %s", self._control.host)
             self._mask = await self._find_mask(sample)
+            await self._control._store.save_web_key(self._mask)
 
     async def _find_mask(self, sample: bytes) -> bytes:
         """Return the mask in the scripts of the web page that decodes a sample.

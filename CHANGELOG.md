@@ -7,7 +7,9 @@ Added:
 - A slat drive whose status is answered with radio busy is asked once more over the
   interface of the web page of the hub (`/postMessage`), which gets an answer far more
   often. It only reads, commands stay on the API. The key of this interface is read
-  from the web page of the hub, and again when a new firmware has changed it.
+  from the web page of the hub and stored, and read again when a new firmware has
+  changed it. `WebControlPro.prepare_web_interface()` reads it ahead, for example during
+  the setup.
   `WebControlPro(web_interface_fallback=False)` switches it off.
 - `WebControlPro.web_interface_problem` tells why this interface does not work any more,
   for example after a new firmware. `RefreshStats.web_interface` counts the refreshes

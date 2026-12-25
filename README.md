@@ -183,12 +183,14 @@ clears it. `WebControlPro(web_interface_fallback=False)` switches the interface 
 
 The bodies are JSON combined with a mask, a list of numbers in a script of the web page.
 The library contains no mask, it reads the one of the hub from there when it needs it
-for the first time (about 25 seconds, commands do not wait for it) and keeps it in
-memory. When a request fails and the mask does not fit any more, for example after a
-new firmware, it is read again and the request repeated. Only if that does not help
-either, the request counts as failed. The tables of the hub that assign a serial number
-to each destination are read once and again after a change; if their names do not match
-the configuration of the API, the interface is not used.
+for the first time (about 25 seconds, commands do not wait for it) and stores it in the
+`persist` directory. `WebControlPro.prepare_web_interface()` does this ahead of the
+first radio busy answer, for example during the setup. When a request fails and the mask
+does not fit any more, for example after a new firmware, it is read again and the request
+repeated. Only if that does not help either, the request counts as failed. The tables of
+the hub that assign a serial number to each destination are read once and again after a
+change; if their names do not match the configuration of the API, the interface is not
+used.
 
 Failed refreshes are counted per destination (`Destination.stats`, also part of
 `diag()`) instead of being logged. `RefreshStats.success_rate` is the share of
@@ -255,6 +257,7 @@ has a directory of its own, named by its id, with two files:
 ```
 <persist>/<destination id>/settings.json
 <persist>/<destination id>/state.json
+<persist>/web_interface.json
 ```
 
 - `settings.json`: what was set or learned and cannot be measured again. For a drive
@@ -265,8 +268,10 @@ has a directory of its own, named by its id, with two files:
   below). Only values that differ from the defaults are stored.
 - `state.json`: the last known percentage and rotation of a drive action and the
   target of a running drive.
+- `web_interface.json`: the key of the web interface of the hub, see "Status over the
+  web interface after radio busy".
 
-Both files have an entry for each action of the destination, and only for data that
+The files of a destination have an entry for each of its actions, and only for data that
 differs from the defaults:
 
 ```json
