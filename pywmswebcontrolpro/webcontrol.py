@@ -355,10 +355,6 @@ class WebControlPro:
             WMS_WebControl_pro_API_responseType.Instant
         ),
     ) -> Any:
-        # A scene can move every cover.
-        for dest in self._dests.values():
-            for cover in dest._covers.values():
-                cover._check.drop()
         return await self._command(
             WMS_WebControl_pro_API_command_sceneActions,
             responseType=responseType,

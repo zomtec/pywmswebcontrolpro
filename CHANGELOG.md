@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0rc1
+## 1.2.0
 
 Added:
 
@@ -9,14 +9,6 @@ Added:
   They replace limits that were set or learned and are stored like these.
   `WebControlPro.prepare_web_interface()` reads them together with the key, now also for
   a hub that only has slats without a drive.
-
-## 1.2.0rc1
-
-Added:
-
-- `Cover.drive_stats` counts how many drives reached their target and after how many the
-  status shows that nothing has moved, neither the percentage nor the slats. Such a
-  drive is logged as a warning and listed in `diag()`. It is not sent again.
 
 ## 1.1.0
 
