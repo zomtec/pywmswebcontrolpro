@@ -25,7 +25,8 @@ DEFAULT_TURN_TIME = 1.6
 # of slat drives as -127 and 127, the drives turn from -75 to 75. Warema knows
 # the bug and has not fixed it. While the hub reports exactly these limits,
 # -75 and 75 are used instead. A rotation measured beyond them widens the
-# range, and the user can overwrite it. The workaround ends by itself when a
+# range, and the user can overwrite it. The web interface has the right limits
+# and overwrites it with them if it is switched on. The workaround ends by itself when a
 # firmware reports other limits and can then be removed.
 ROTATION_LIMIT_REPORTED_BY_BUG = 127
 ROTATION_LIMIT_DEFAULT = 75

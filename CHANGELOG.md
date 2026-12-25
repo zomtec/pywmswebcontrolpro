@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0rc1
+
+Added:
+
+- With `WebControlPro(web_interface_fallback=True)` the rotation limits of slats are read
+  from the web interface of the hub, which has the real ones instead of -127 and 127.
+  They replace limits that were set or learned and are stored like these.
+  `WebControlPro.prepare_web_interface()` reads them together with the key, now also for
+  a hub that only has slats without a drive.
+
 ## 1.2.0rc1
 
 Added:

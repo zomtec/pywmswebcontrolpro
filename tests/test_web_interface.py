@@ -26,12 +26,23 @@ from .conftest import (
     FakeGateway,
     WebBody,
     mask_script,
+    stored_settings,
 )
-from .test_cover import CONFIG, DRIVE_ID, ROTATE_ID, SLAT_DEST_ID, slat_status
+from .test_cover import (
+    CONFIG,
+    DRIVE_ID,
+    ROTATE_ID,
+    ROTATION_ONLY_DEST_ID,
+    SLAT_DEST_ID,
+    slat_status,
+)
 
+SLAT_ROTATE = WMS_WebControl_pro_API_actionDescription.SlatRotate
 FIRST_SERIAL = 1000
 CHANNEL_SIZE = 188
 DEVICE_SIZE = 64
+ROTATION_MIN_AT = 19
+ROTATION_MAX_AT = 20
 # The drive stands at 42.5 % with a rotation of -20.
 HALF_CLOSED = bytes([85, 107, 255, 255, 0, 0, 0])
 CLOSED = bytes([200, 202, 255, 255, 0, 0, 0])
@@ -41,12 +52,19 @@ SILENT_DRIVE = 65544
 RADIO_BUSY = 65545
 
 
-def device_table(count: int = 200) -> bytes:
-    """Return the device list with ascending serial numbers."""
-    return b"".join(
-        (FIRST_SERIAL + i).to_bytes(4, "little").ljust(DEVICE_SIZE, b"\0")
-        for i in range(count)
-    )
+def device_table(rotation_ranges: dict[int, tuple[int, int]] | None = None) -> bytes:
+    """Return the device list with ascending serial numbers.
+
+    rotation_ranges has the raw rotation limits of single devices.
+    """
+    table = bytearray()
+    for number in range(200):
+        device = bytearray((FIRST_SERIAL + number).to_bytes(4, "little"))
+        device += bytes(DEVICE_SIZE - len(device))
+        raw = (rotation_ranges or {}).get(number, (255, 255))
+        device[ROTATION_MIN_AT], device[ROTATION_MAX_AT] = raw
+        table += device
+    return bytes(table)
 
 
 def channel_table(channels: dict[int, tuple[str, set[int]]]) -> bytes:
@@ -612,3 +630,87 @@ async def test_missed_drive_seen_over_the_web_interface_has_no_driving_cause(
 
     (missed,) = cover.drive_stats.missed_drives
     assert missed.driving_cause is None
+
+
+async def test_rotation_limits_are_read_and_stored(
+    restart: Callable[[], Awaitable[WebControlPro]],
+    make_control: Callable[..., WebControlPro],
+    gateway: FakeGateway,
+    tmp_path: Path,
+) -> None:
+    """The limits of the first drive count, also without the web interface later."""
+    gateway.web_tables[42] = device_table({9: (57, 207), 12: (52, 202), 4: (67, 187)})
+    control = await restart()
+
+    assert await control.prepare_web_interface()
+
+    ranges = {
+        dest_id: control.dests[dest_id].action(SLAT_ROTATE).rotation_range
+        for dest_id in (SLAT_DEST_ID, ROTATION_ONLY_DEST_ID)
+    }
+    assert ranges == {SLAT_DEST_ID: (-70, 80), ROTATION_ONLY_DEST_ID: (-60, 60)}
+    assert stored_settings(tmp_path, SLAT_DEST_ID) == {
+        str(ROTATE_ID): {"overwrites": {"minValue": -70, "maxValue": 80}}
+    }
+    assert gateway.web_status_requests == []
+
+    later = make_control(persist=str(tmp_path), web_interface_fallback=False)
+    await later.refresh()
+    action = later.dests[SLAT_DEST_ID].action(SLAT_ROTATE)
+    assert action.rotation_range == (-70, 80)
+
+
+async def test_read_rotation_limits_replace_the_ones_that_were_set(
+    blind: Destination, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    gateway.web_tables[42] = device_table({9: (52, 202)})
+    action = blind.action(SLAT_ROTATE)
+    await action.set_rotation_range(minimum=-50, maximum=90)
+
+    await control.prepare_web_interface()
+
+    assert action.rotation_range == (-75, 75)
+
+
+@pytest.mark.parametrize(
+    "raw", [(0, 0), (0, 254), (52, 255), (255, 255), (202, 52), (52, 52)]
+)
+async def test_implausible_rotation_limits_are_ignored(
+    blind: Destination,
+    control: WebControlPro,
+    gateway: FakeGateway,
+    raw: tuple[int, int],
+) -> None:
+    """The limits in use stay, here one that was set and one of the workaround."""
+    gateway.web_tables[42] = device_table({9: raw})
+    action = blind.action(SLAT_ROTATE)
+    await action.set_rotation_range(minimum=-50)
+
+    assert await control.prepare_web_interface()
+
+    assert action.rotation_range == (-50, 75)
+
+
+async def test_rotation_limits_are_read_with_the_next_status_after_a_failure(
+    blind: Destination, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    gateway.web_tables[42] = device_table({9: (57, 207)})
+    gateway.web_tables[50] = channel_table({})
+    action = blind.action(SLAT_ROTATE)
+
+    assert not await control.prepare_web_interface()
+    assert action.rotation_range == (-75, 75)
+
+    gateway.web_tables[50] = channel_table(CHANNELS)
+    gateway.web_answers = [HALF_CLOSED]
+    await blind.refresh()
+    assert action.rotation_range == (-70, 80)
+
+
+async def test_rotation_limits_are_not_read_without_an_answer_of_the_api(
+    control: WebControlPro, gateway: FakeGateway
+) -> None:
+    gateway.config = ClientError()
+
+    assert not await control.prepare_web_interface()
+    assert control.web_interface_problem is None
