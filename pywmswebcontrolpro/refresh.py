@@ -92,6 +92,8 @@ class RefreshStats:
     busy: int = 0
     empty: int = 0
     error: int = 0
+    # Those of ok that came over the web interface after a radio busy answer.
+    web_interface: int = 0
     last_ok: datetime | None = None
     last_result: RefreshResult | None = None
     last_duration: float | None = None
@@ -177,6 +179,7 @@ class RefreshStats:
             total.busy += part.busy
             total.empty += part.empty
             total.error += part.error
+            total.web_interface += part.web_interface
             if part.last_ok and (total.last_ok is None or part.last_ok > total.last_ok):
                 total.last_ok = part.last_ok
         return total
@@ -196,6 +199,7 @@ class RefreshStats:
             "busy": self.busy,
             "empty": self.empty,
             "error": self.error,
+            "web_interface": self.web_interface,
             "last_ok": self.last_ok.isoformat() if self.last_ok else None,
             "last_result": self.last_result.value if self.last_result else None,
             "last_duration": self.last_duration,

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.1.0rc1
+
+Added:
+
+- `WebControlPro(web_interface_fallback=True)`, off by default: a slat drive whose
+  status is answered with radio busy is asked once more over the
+  interface of the web page of the hub (`/postMessage`), which gets an answer far more
+  often. It only reads, commands stay on the API. The key of this interface is read
+  from the web page of the hub and stored, and read again when a new firmware has
+  changed it. `WebControlPro.prepare_web_interface()` reads it ahead.
+- `WebControlPro.web_interface_problem` tells why this interface does not work any more,
+  for example after a new firmware. `RefreshStats.web_interface` counts the refreshes
+  that got their data over it, `diag()` contains its state.
+
+Changed:
+
+- No status is requested from any destination while a device moves. `refresh()` waits
+  for the end of the calculated movement, or 120 seconds after a drive without a travel
+  time and after a scene, so it can take longer than before. `Cover.stop()` ends the
+  wait, commands do not wait.
+
 ## 1.0.0
 
 First stable version. It contains all changes since 0.11.0, from now on the versions

@@ -1,6 +1,7 @@
 """Persistent settings and last known state of the actions of one hub."""
 
 import asyncio
+import base64
 import contextlib
 import copy
 import json
@@ -18,6 +19,7 @@ __all__ = [
     "SETTINGS_FILE",
     "STATE_FILE",
     "STORE_VERSION",
+    "WEB_INTERFACE_FILE",
     "HubStore",
 ]
 
@@ -26,6 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 SETTINGS_FILE = "settings.json"
 STATE_FILE = "state.json"
+WEB_INTERFACE_FILE = "web_interface.json"
 
 type _Entries = dict[str, dict[str, Any]]
 
@@ -45,17 +48,22 @@ def _valid_entries(path: Path, data: Any) -> _Entries:
     }
 
 
-async def _read(path: Path) -> _Entries:
+async def _read_json(path: Path) -> Any:
+    """Return the content of a file, None without a readable file."""
     if not await aio_path.exists(path):
-        return {}
+        return None
     try:
         async with aiofiles.open(path, encoding="utf-8") as file:
             content = await file.read()
-        data = json.loads(content)
+        return json.loads(content)
     except (OSError, ValueError) as err:
         _LOGGER.warning("Ignoring unreadable file %s: %r", path, err)
-        return {}
-    return _valid_entries(path, data)
+        return None
+
+
+async def _read(path: Path) -> _Entries:
+    data = await _read_json(path)
+    return {} if data is None else _valid_entries(path, data)
 
 
 def _write(path: Path, content: str) -> None:
@@ -142,6 +150,9 @@ class HubStore:
     and only a destination with entries has a file. Writes are serialized and
     replace a file atomically. A file that cannot be read or written is logged
     and does not raise. Without a directory nothing is stored.
+
+    The key of the web interface belongs to the hub, it has a file of its own
+    in the given directory.
     """
 
     def __init__(self, directory: Path | None) -> None:
@@ -185,6 +196,33 @@ class HubStore:
     def set_state(self, dest_id: int, action_id: int, state: dict[str, Any]) -> None:
         """Take over the state of an action for the next write."""
         self._destination(dest_id).state.put(action_id, state)
+
+    async def load_web_key(self) -> bytes:
+        """Return the stored key of the web interface, empty without one."""
+        if self._directory is None:
+            return b""
+        path = self._directory / WEB_INTERFACE_FILE
+        async with self._lock:
+            data = await _read_json(path)
+        if data is None:
+            return b""
+        try:
+            return base64.b64decode(data["key"], validate=True)
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("Ignoring file %s without a key: %r", path, err)
+            return b""
+
+    async def save_web_key(self, key: bytes) -> None:
+        """Store the key of the web interface of the hub."""
+        if self._directory is None:
+            return
+        path = self._directory / WEB_INTERFACE_FILE
+        content = {"version": STORE_VERSION, "key": base64.b64encode(key).decode()}
+        async with self._lock:
+            try:
+                await asyncio.to_thread(_write, path, json.dumps(content))
+            except OSError as err:
+                _LOGGER.warning("Could not write %s: %r", path, err)
 
     async def flush(self) -> bool:
         """Write the files that have changes, return False if a write failed.

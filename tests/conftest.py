@@ -1,13 +1,17 @@
 """Mock gateway for tests: a fake aiohttp session that replays queued answers."""
 
 import asyncio
+import base64
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
+from aiohttp import ClientError, ClientResponseError
 
 from pywmswebcontrolpro.const import (
     WMS_WebControl_pro_API_actionDescription,
@@ -16,6 +20,7 @@ from pywmswebcontrolpro.const import (
 from pywmswebcontrolpro.destination import Destination
 from pywmswebcontrolpro.refresh import ERROR_RADIO_BUSY
 from pywmswebcontrolpro.store import SETTINGS_FILE, STATE_FILE
+from pywmswebcontrolpro.web_interface import _masked
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
 DEST_ID = 7
@@ -98,6 +103,20 @@ class FakeResponse:
             raise self._payload
         return self._payload
 
+    @property
+    def content(self) -> FakeResponse:
+        """Return the reader of the body."""
+        return self
+
+    async def iter_any(self) -> AsyncIterator[bytes]:
+        """Return the body in small parts."""
+        for at in range(0, len(self._payload), 1000):
+            yield self._payload[at : at + 1000]
+
+    async def read(self) -> bytes:
+        """Return the body of an answer of the web interface."""
+        return self._payload
+
 
 class BadBody:
     """Answer whose body cannot be read as JSON."""
@@ -148,6 +167,34 @@ class FakeRequest:
             self._gateway.in_flight -= 1
 
 
+@dataclass
+class WebBody:
+    """Body that the web interface sends instead of its answer."""
+
+    body: bytes
+
+
+HUB_SERIAL = 77
+WEB_MASK = bytes(range(3, 250, 7)) * 5
+
+
+def web_answer(asked: dict[str, Any], answer: bytes | int) -> bytes:
+    """Return the answer of the web interface, data or a status code."""
+    body: dict[str, Any] = {"status": answer}
+    if isinstance(answer, bytes):
+        data = base64.b64encode(answer).decode()
+        body = {"status": 0, "response": {**asked, "data": data}}
+    return json.dumps(body).encode()
+
+
+def mask_script(mask: bytes) -> bytes:
+    """Return a script of the web page with a mask and other lists of numbers."""
+    other = b"d([" + b",".join([b"7"] * 80) + b"]);e([" + b",".join([b"999"] * 99)
+    return (
+        other + b"]);f=new Uint8Array(" + str([*mask]).replace(" ", "").encode() + b")"
+    )
+
+
 class FakeGateway:
     """Fake session that answers getStatus from a queue and records requests."""
 
@@ -163,6 +210,22 @@ class FakeGateway:
         self.command_gate: asyncio.Event | None = None
         # The same for a status request.
         self.status_gate: asyncio.Event | None = None
+        # Status bytes of the drives over the web interface, a status code, or a
+        # body or an error that takes the place of the answer. Without one the
+        # web interface does not work.
+        self.web_answers: list[bytes | int | WebBody | Exception] = []
+        # The messages to the web interface, and its tables by block.
+        self.web_requests: list[dict[str, Any]] = []
+        self.web_tables: dict[int, bytes] = {}
+        self.web_info: Any = {"response": {"serialNumber": HUB_SERIAL}}
+        # The mask in use, and the files of the web page by path.
+        self.web_mask = WEB_MASK
+        self.web_files: dict[str, bytes | Exception] = {
+            "": b'<script src="a.js"></script><script src="b.js" defer></script>',
+            "a.js": b"var a=[1,2,3]",
+            "b.js": mask_script(WEB_MASK),
+        }
+        self.web_downloads: list[str] = []
         # Requests the gateway works on at the same time, and the most of them.
         self.in_flight = 0
         self.most_in_flight = 0
@@ -182,6 +245,48 @@ class FakeGateway:
             self.command_answer, self.command_delay, self, self.command_gate
         )
 
+    def request(
+        self,
+        method: str,
+        url: str,
+        timeout: Any,
+        data: bytes | None = None,
+        headers: Any = None,
+    ) -> FakeRequest:
+        """Answer one request to the web interface or for a file of the web page."""
+        path = url.removeprefix("http://gateway/")
+        if path in self.web_files:
+            self.web_downloads.append(path)
+            return FakeRequest(self.web_files[path])
+        if path == "info":
+            return self._web_answer(json.dumps(self.web_info).encode())
+        assert data is not None
+        try:
+            message = json.loads(_masked(data, self.web_mask))
+        except ValueError:
+            return FakeRequest(ClientResponseError(Mock(), (), status=400))
+        self.web_requests.append(message)
+        asked = message["parameters"]
+        if asked["eui"] == HUB_SERIAL:
+            table = self.web_tables[asked["block"]]
+            part = table[asked["address"] :][: asked["length"]]
+            return self._web_answer(web_answer(asked, part))
+        answer = self.web_answers.pop(0) if self.web_answers else ClientError()
+        if isinstance(answer, WebBody):
+            return self._web_answer(answer.body)
+        if isinstance(answer, Exception):
+            return FakeRequest(answer)
+        return self._web_answer(web_answer(asked, answer))
+
+    def _web_answer(self, body: bytes) -> FakeRequest:
+        return FakeRequest(_masked(body, self.web_mask), 0, self)
+
+    @property
+    def web_status_requests(self) -> list[int]:
+        """Return the serial numbers of the drives asked over the web interface."""
+        asked = [message["parameters"] for message in self.web_requests]
+        return [a["eui"] for a in asked if a["eui"] != HUB_SERIAL]
+
     @property
     def status_requests(self) -> int:
         """Return the number of getStatus requests sent so far."""
@@ -195,13 +300,17 @@ def gateway() -> FakeGateway:
 
 
 @pytest.fixture
-def make_control(gateway: FakeGateway) -> Callable[..., WebControlPro]:
+def make_control(
+    gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., WebControlPro]:
     """Return a factory for a client connected to the fake gateway."""
+    monkeypatch.setattr("pywmswebcontrolpro.web_interface.WEB_INTERFACE_SPACING", 0)
 
     def factory(**kwargs: Any) -> WebControlPro:
         kwargs.setdefault("retry_delay", 0)
         kwargs.setdefault("request_spacing", 0)
         kwargs.setdefault("command_spacing", 0)
+        kwargs.setdefault("web_interface_fallback", True)
         return WebControlPro("gateway", gateway, **kwargs)  # type: ignore[arg-type]  # fake session
 
     return factory

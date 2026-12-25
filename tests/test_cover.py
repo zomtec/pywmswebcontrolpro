@@ -891,16 +891,12 @@ async def test_status_without_a_valid_value_has_no_measurement(
 
 
 async def test_measurement_during_a_drive_is_ignored(
-    cover: Cover, control: WebControlPro, gateway: FakeGateway, clock: Clock
+    cover: Cover, clock: Clock
 ) -> None:
     await cover.move(40)
     clock.at(10)
-    gateway.status_answers.append(slat_status(80, 0))
 
-    outcome = await control.dests[SLAT_DEST_ID].refresh()
-
-    assert outcome.measurements == {DRIVE_ID: Measurement(False, False)}
-    assert outcome.follow_up is None
+    assert await cover.apply_measurement(80, 0) == Measurement(False, False)
     assert cover.drive_target == 40
 
 
@@ -996,7 +992,7 @@ async def test_refresh_after_a_command_sends_its_own_request(
     control.request_spacing = 0.05
     waiting = asyncio.create_task(dest.refresh())
     await asyncio.sleep(0)
-    await cover.move(40)
+    await cover.stop()
 
     outcome = await dest.refresh()
 

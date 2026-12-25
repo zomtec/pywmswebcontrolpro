@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from .webcontrol import WebControlPro
 
 __all__ = [
+    "SCENES",
     "SETTLE_AFTER_SCENE",
     "Scene",
 ]
@@ -17,6 +18,8 @@ __all__ = [
 # The hub does not tell which destinations a scene moves or for how long, so
 # the status is requested after the delay of a drive of unknown duration.
 SETTLE_AFTER_SCENE = TravelSettings().settle_unknown_travel
+# Stands for the destination in the movements of a scene, no real id is negative.
+SCENES = -1
 
 
 class Scene:
@@ -76,6 +79,7 @@ class Scene:
         WebControlProError.
         """
         await self._control._sceneActions(self._id)
+        self._control._start_movement(SCENES, self._id, SETTLE_AFTER_SCENE)
         return SETTLE_AFTER_SCENE
 
     def diag(self) -> dict[str, Any]:

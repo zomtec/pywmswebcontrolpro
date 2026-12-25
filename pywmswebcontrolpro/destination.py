@@ -398,6 +398,10 @@ class Destination:
         # A waiting request is skipped, a refresh after the command sends its own.
         self._waiting = None
 
+    def _start_movement(self, action: Action, duration: float) -> None:
+        """Tell the hub client that an accepted command moves the device."""
+        self._control._start_movement(self._id, action.id, duration)
+
     async def _run_command[T](self, command: Callable[[], Coroutine[Any, Any, T]]) -> T:
         """Run one command of a facade after the ones before it.
 
@@ -510,7 +514,10 @@ class Destination:
                     return RefreshResult.BUSY, {}, duration, commands
                 await asyncio.sleep(self._control.retry_delay)
         else:
-            return RefreshResult.BUSY, {}, duration, commands
+            answer = await self._ask_web_interface(request, sending, skip)
+            if answer is None:
+                return RefreshResult.BUSY, {}, duration, commands
+            return RefreshResult.OK, *answer, commands
 
         if not status:
             return RefreshResult.EMPTY, {}, duration, commands
@@ -527,6 +534,43 @@ class Destination:
             return result, {}, duration, commands
         self._status = status
         return RefreshResult.OK, values, duration, commands
+
+    async def _ask_web_interface(
+        self,
+        request: _StatusRequest,
+        sending: Callable[[], None],
+        skip: Callable[[], bool],
+    ) -> tuple[dict[int, dict[str, Any]], float] | None:
+        """Return the values and the answer time after a radio busy answer.
+
+        Only for slat drives, the bytes of other devices are not known. None
+        if the web interface has no values either.
+        """
+        cover = next(
+            (
+                cover
+                for cover in self._covers.values()
+                if cover.drive.actionDescription
+                is WMS_WebControl_pro_API_actionDescription.SlatDrive
+            ),
+            None,
+        )
+        request.at_hub = False
+        if cover is None or request.abandoned:
+            return None
+        answer = await self._control._getWebStatus(self._id, sending, skip)
+        if answer is None:
+            return None
+        status, duration = answer
+        values: dict[int, dict[str, Any]] = {}
+        if status.percentage is not None:
+            values[cover.drive.id] = {"percentage": status.percentage}
+        if status.rotation is not None and cover.rotation is not None:
+            values[cover.rotation.id] = {"rotation": status.rotation}
+        if not values:
+            return None
+        self._stats.web_interface += 1
+        return values, duration
 
     def _apply_status(self, status: dict[str, Any]) -> dict[int, dict[str, Any]] | None:
         values: dict[int, dict[str, Any]] = {}

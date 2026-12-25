@@ -240,6 +240,7 @@ class Cover:
             self._dest._stopped_at = now
             for cover in self._dest._covers.values():
                 cover._halt(now)
+            self._dest._control._stop_movements(self._dest.id)
             await self._dest.sync()
             return self.model.settings.settle_after_stop
 
@@ -324,6 +325,7 @@ class Cover:
         )
         end = self._movement_end(now)
         self._sent_drive = (clamp_percent(percentage), end)
+        self._dest._start_movement(self._drive, delay)
         if remember and rotation is not None:
             self._sent_rotation = (rotation, end)
         _LOGGER.debug(
@@ -348,6 +350,7 @@ class Cover:
             delay = self.model.set_rotation(now, rotation, **self._slats())
             self._sent_drive = None
             self._sent_rotation = (rotation, self._movement_end(now))
+            self._dest._start_movement(self._drive, delay)
             _LOGGER.debug(
                 "%s: turn to %s, poll in %.1f s, %r", self, rotation, delay, self.model
             )
