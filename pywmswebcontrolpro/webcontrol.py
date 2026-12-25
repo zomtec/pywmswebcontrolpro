@@ -85,7 +85,7 @@ class WebControlPro:
         request_spacing: float = DEFAULT_REQUEST_SPACING,
         command_spacing: float | None = None,
         stats_window: timedelta = timedelta(seconds=DEFAULT_STATS_WINDOW),
-        web_interface_fallback: bool = True,
+        web_interface_fallback: bool = False,
     ) -> None:
         """Create a client.
 
@@ -99,7 +99,7 @@ class WebControlPro:
         DEFAULT_COMMAND_SPACING. stats_window is the time that the recent
         success rate of the statistics looks back. web_interface_fallback asks
         a slat drive once over the interface of the web page of the hub when
-        its status is answered with radio busy.
+        its status is answered with radio busy, by default it does not.
         """
         self.stale_warning_after = stale_warning_after
         self.stats_window = stats_window
@@ -394,11 +394,11 @@ class WebControlPro:
     async def prepare_web_interface(self) -> bool:
         """Read the key of the web interface now if none is stored that fits.
 
-        This takes about half a minute and is done with the first radio busy
-        answer otherwise. With a stored key it is one short request. Returns
-        True if the key is known, False if it cannot be read or is not needed:
-        the interface is switched off or the configuration that refresh read
-        has no slat drive.
+        This takes about half a minute, commands and other status requests go
+        on meanwhile. Otherwise it is done with the first radio busy answer.
+        With a stored key it is one short request. Returns True if the key is
+        known, False if it cannot be read or is not needed: the interface is
+        switched off or the configuration that refresh read has no slat drive.
         """
         if self._web_interface is None or not any(
             dest.hasAction(WMS_WebControl_pro_API_actionDescription.SlatDrive)

@@ -186,12 +186,10 @@ async def test_only_slat_drives_use_the_web_interface(
     assert gateway.web_requests == []
 
 
-async def test_web_interface_can_be_switched_off(
-    make_control: Callable[..., WebControlPro], gateway: FakeGateway
-) -> None:
+async def test_web_interface_is_off_by_default(gateway: FakeGateway) -> None:
     gateway.config = CONFIG
     gateway.status_answers = [STATUS_BUSY]
-    control = make_control(web_interface_fallback=False)
+    control = WebControlPro("gateway", gateway)  # type: ignore[arg-type]  # fake session
     await control.refresh()
 
     outcome = await control.dests[SLAT_DEST_ID].refresh()

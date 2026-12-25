@@ -163,11 +163,13 @@ In measurements on one hub with 8 drives (firmware 12J) it answered 39 of 40 req
 the API 21 of 40. For the four drives that are reached through another device the
 difference was 19 of 20 against 1 of 20.
 
-When the status of a slat drive is answered with radio busy (after the `retries`), the
-library asks once over this interface, 1.5 seconds later (`WEB_INTERFACE_SPACING`). It
-only reads, commands always use the API. The result is then `ok` instead of `busy` and
-`RefreshStats.web_interface` counts it. Such a request takes up to 9 seconds, a command
-waits for it. A command that arrives before it is sent skips it. It has these limits:
+With `WebControlPro(web_interface_fallback=True)` the library uses it as well, by
+default it does not. When the status of a slat drive is answered with radio busy (after
+the `retries`), it asks once over this interface, 1.5 seconds later
+(`WEB_INTERFACE_SPACING`). It only reads, commands always use the API. The result is
+then `ok` instead of `busy` and `RefreshStats.web_interface` counts it. Such a request
+takes up to 9 seconds, a command waits for it. A command that arrives before it is sent
+skips it. It has these limits:
 
 - Only slat drives, the values of other devices have not been examined.
 - Only the percentage and the rotation. `drivingCause`, `blocking`, `heartbeat_error`
@@ -179,18 +181,18 @@ waits for it. A command that arrives before it is sent skips it. It has these li
 `WebControlPro.web_interface_problem` is `None` or tells why the interface does not work
 any more: three requests in a row (`MAX_FAILURES`) were rejected, not answered or not
 understood. A drive that does not answer is no such problem. The next request that works
-clears it. `WebControlPro(web_interface_fallback=False)` switches the interface off.
+clears it.
 
 The bodies are JSON combined with a mask, a list of numbers in a script of the web page.
 The library contains no mask, it reads the one of the hub from there when it needs it
 for the first time (about 25 seconds, commands do not wait for it) and stores it in the
 `persist` directory. `WebControlPro.prepare_web_interface()` does this ahead of the
-first radio busy answer, for example during the setup. When a request fails and the mask
-does not fit any more, for example after a new firmware, it is read again and the request
-repeated. Only if that does not help either, the request counts as failed. The tables of
-the hub that assign a serial number to each destination are read once and again after a
-change; if their names do not match the configuration of the API, the interface is not
-used.
+first radio busy answer, for example in the background after the start. When a request
+fails and the mask does not fit any more, for example after a new firmware, it is read
+again and the request repeated. Only if that does not help either, the request counts as
+failed. The tables of the hub that assign a serial number to each destination are read
+once and again after a change; if their names do not match the configuration of the API,
+the interface is not used.
 
 Failed refreshes are counted per destination (`Destination.stats`, also part of
 `diag()`) instead of being logged. `RefreshStats.success_rate` is the share of
