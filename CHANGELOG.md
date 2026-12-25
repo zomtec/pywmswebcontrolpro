@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0rc1
+
+Added:
+
+- `Cover.drive_stats` counts how many drives reached their target and after how many the
+  status shows that nothing has moved, neither the percentage nor the slats. Such a
+  drive is logged as a warning and listed in `diag()`. It is not sent again.
+
 ## 1.1.0
 
 Added:
