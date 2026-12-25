@@ -78,6 +78,8 @@ class _StatusRequest:
     at_hub: bool = False
     # Set once every caller cancelled, a busy answer is not retried then.
     abandoned: bool = False
+    # The answer came over the web interface, which has no driving cause.
+    web: bool = False
     task: asyncio.Task[RefreshOutcome] = field(init=False)
 
 
@@ -368,7 +370,9 @@ class Destination:
         elif self._commands != commands:
             outcome = RefreshOutcome(result, values, outdated=True)
         else:
-            measurements = self._take_over(values)
+            measurements = self._take_over(
+                values, None if request.web else self._drivingCause
+            )
             delays = (self._follow_up(measurements), self._fault_follow_up())
             outcome = RefreshOutcome(
                 result,
@@ -440,13 +444,17 @@ class Destination:
                 raise
             return task.result()
 
-    def _take_over(self, values: dict[int, dict[str, Any]]) -> dict[int, Measurement]:
+    def _take_over(
+        self,
+        values: dict[int, dict[str, Any]],
+        driving_cause: WMS_WebControl_pro_API_drivingCause | None,
+    ) -> dict[int, Measurement]:
         """Hand the values to the actions and the drives, by drive action id."""
         for action_id, value in values.items():
             self._actions[action_id]._update_params(value)
         measurements: dict[int, Measurement] = {}
         for drive_id, cover in self._covers.items():
-            if (measurement := cover._take_over(values)) is not None:
+            if (measurement := cover._take_over(values, driving_cause)) is not None:
                 measurements[drive_id] = measurement
         return measurements
 
@@ -570,6 +578,7 @@ class Destination:
         if not values:
             return None
         self._stats.web_interface += 1
+        request.web = True
         return values, duration
 
     def _apply_status(self, status: dict[str, Any]) -> dict[int, dict[str, Any]] | None:

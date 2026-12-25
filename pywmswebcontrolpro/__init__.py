@@ -13,6 +13,7 @@ from .const import (
 )
 from .cover import Cover
 from .destination import Destination
+from .drive_check import DriveStats, MissedDrive
 from .exceptions import (
     WebControlProCommandError,
     WebControlProConnectionError,
@@ -46,9 +47,11 @@ __all__ = [
     "Cover",
     "CoverModel",
     "Destination",
+    "DriveStats",
     "Light",
     "Load",
     "Measurement",
+    "MissedDrive",
     "PositionSource",
     "RefreshCause",
     "RefreshOutcome",
