@@ -380,11 +380,12 @@ class WebInterface:
                 timeout=ClientTimeout(total=_TIMEOUT),
             ) as response:
                 response.raise_for_status()
-                return await response.read()
+                body: bytes = await response.read()
         except (ClientError, TimeoutError) as err:
             raise _RequestFailedError(
                 f"Request to {path} failed: {_reason(err)}"
             ) from err
+        return body
 
     def _decode(self, body: bytes, path: str) -> dict[str, Any]:
         if (message := _decoded(body, self._mask)) is None:
