@@ -106,6 +106,9 @@ class WebControlPro:
         self.retry_delay = retry_delay
         self._common_lock = asyncio.Lock()
         self._status_lock = asyncio.Lock()
+        # Held by a request to the web interface until it is answered. It has
+        # its own lock, so it does not queue behind the requests of the API.
+        self._web_lock = asyncio.Lock()
         self.request_spacing = request_spacing
         self._status_last = time.monotonic() - self.request_spacing
         self.command_spacing = (
@@ -116,8 +119,8 @@ class WebControlPro:
         # action. The hub handles one radio job at a time, a status request
         # to any device can cost a command that the drives still need.
         self._movements: dict[tuple[int, int], float] = {}
-        # Pause of the waiting status request.
-        self._status_pause: asyncio.Task[None] | None = None
+        # Pauses of the waiting status requests.
+        self._status_pauses: set[asyncio.Task[None]] = set()
         self._web_interface = WebInterface(self) if web_interface_fallback else None
         self._host = host
         self._control = f"http://{host}/commonCommand"
@@ -212,9 +215,10 @@ class WebControlPro:
                 destinations=[destinationId],
             )
 
-        return await self._in_turn(
-            send, destinationId, self.request_spacing, sending, skip
-        )
+        async with self._status_lock:
+            return await self._when_free(
+                send, destinationId, self.request_spacing, sending, skip
+            )
 
     async def _getWebStatus(
         self,
@@ -230,7 +234,7 @@ class WebControlPro:
             return None
         return await self._web_interface.status(destinationId, sending, skip)
 
-    async def _in_turn[T](
+    async def _web_in_turn[T](
         self,
         send: Callable[[], Awaitable[T]],
         destinationId: int,
@@ -238,40 +242,66 @@ class WebControlPro:
         sending: Callable[[], None] | None,
         skip: Callable[[], bool] | None,
     ) -> tuple[T, float] | None:
+        """Run send for the web interface before the waiting API requests.
+
+        It completes a request that was already sent, so the values of one
+        device do not wait until all the others were asked.
+        """
+        async with self._web_lock:
+            return await self._when_free(
+                send, destinationId, spacing, sending, skip, web=True
+            )
+
+    async def _when_free[T](
+        self,
+        send: Callable[[], Awaitable[T]],
+        destinationId: int,
+        spacing: float,
+        sending: Callable[[], None] | None,
+        skip: Callable[[], bool] | None,
+        *,
+        web: bool = False,
+    ) -> tuple[T, float] | None:
         """Run send once the hub is free for a status request, see _getStatus.
 
-        spacing is the pause in seconds after the last status request.
+        spacing is the pause in seconds after the last status request. The
+        caller holds the lock of its interface, web tells which one it is.
         """
-        async with self._status_lock:
-            # Commands run while the request waits, so check again each time.
-            while True:
-                if skip is not None and skip():
-                    return None
-                if (wait := self._status_wait(spacing)) > 0:
-                    _LOGGER.debug(
-                        "Status request for %s waits %.2f s", destinationId, wait
-                    )
-                    # Outside _common_lock, commands do not wait for the spacing.
-                    pause = asyncio.create_task(asyncio.sleep(wait))
-                    self._status_pause = pause
-                    try:
-                        await asyncio.wait((pause,))
-                    finally:
-                        pause.cancel()
+        # Commands run while the request waits, so check again each time.
+        while True:
+            if skip is not None and skip():
+                return None
+            if (wait := self._status_wait(spacing)) > 0:
+                _LOGGER.debug("Status request for %s waits %.2f s", destinationId, wait)
+                # Outside _common_lock, commands do not wait for the spacing.
+                pause = asyncio.create_task(asyncio.sleep(wait))
+                self._status_pauses.add(pause)
+                try:
+                    await asyncio.wait((pause,))
+                finally:
+                    pause.cancel()
+                    self._status_pauses.discard(pause)
+                continue
+            if not web and self._web_lock.locked():
+                async with self._web_lock:
                     continue
-                async with self._common_lock:
-                    # A command can have run or arrived during the wait for the lock.
-                    if (skip is not None and skip()) or self._status_wait(spacing) > 0:
-                        continue
-                    if sending is not None:
-                        sending()
-                    # The waiting is not part of the answer time.
-                    started = time.monotonic()
-                    try:
-                        answer = await send()
-                    finally:
-                        self._status_last = time.monotonic()
-                    return answer, self._status_last - started
+            async with self._common_lock:
+                # A command can have run or arrived during the wait for the lock.
+                if (
+                    (skip is not None and skip())
+                    or self._status_wait(spacing) > 0
+                    or (not web and self._web_lock.locked())
+                ):
+                    continue
+                if sending is not None:
+                    sending()
+                # The waiting is not part of the answer time.
+                started = time.monotonic()
+                try:
+                    answer = await send()
+                finally:
+                    self._status_last = time.monotonic()
+                return answer, self._status_last - started
 
     def _status_wait(self, spacing: float) -> float:
         """Return the seconds until a status request may be sent."""
@@ -287,19 +317,19 @@ class WebControlPro:
         now = time.monotonic()
         self._movements = {k: end for k, end in self._movements.items() if end > now}
         self._movements[dest_id, action_id] = now + duration
-        self._end_status_pause()
+        self._end_status_pauses()
 
-    def _end_status_pause(self) -> None:
-        """Let the waiting status request check again whether it may be sent."""
-        if self._status_pause is not None:
-            self._status_pause.cancel()
+    def _end_status_pauses(self) -> None:
+        """Let the waiting status requests check again whether they may be sent."""
+        for pause in self._status_pauses:
+            pause.cancel()
 
     def _stop_movements(self, dest_id: int) -> None:
         """Forget the movements of a destination that was stopped."""
         self._movements = {
             key: end for key, end in self._movements.items() if key[0] != dest_id
         }
-        self._end_status_pause()
+        self._end_status_pauses()
 
     async def _action(
         self,

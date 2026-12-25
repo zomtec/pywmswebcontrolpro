@@ -206,7 +206,7 @@ class WebInterface:
             data = await self._read(serial, _STATUS_BLOCK, _STATUS_LENGTH)
             return None if data is None else _status(data)
 
-        return await self._control._in_turn(
+        return await self._control._web_in_turn(
             send, dest_id, WEB_INTERFACE_SPACING, sending, skip
         )
 
