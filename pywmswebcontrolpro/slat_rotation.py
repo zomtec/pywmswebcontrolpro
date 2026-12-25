@@ -65,6 +65,7 @@ class SlatRotation:
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
             )
             self._rotation._assume({ROTATION: value})
+            self._dest._start_movement(self._rotation, SETTLE_AFTER_ROTATION)
             _LOGGER.debug(
                 "%s: turn to %s, poll in %.1f s", self, value, SETTLE_AFTER_ROTATION
             )

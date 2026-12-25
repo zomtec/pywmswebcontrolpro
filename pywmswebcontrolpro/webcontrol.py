@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -34,6 +34,7 @@ from .refresh import DEFAULT_STATS_WINDOW, RefreshStats
 from .room import Room
 from .scene import Scene
 from .store import HubStore
+from .web_interface import WebInterface, WebStatus
 
 __all__ = [
     "DEFAULT_COMMAND_SPACING",
@@ -83,6 +84,7 @@ class WebControlPro:
         request_spacing: float = DEFAULT_REQUEST_SPACING,
         command_spacing: float | None = None,
         stats_window: timedelta = timedelta(seconds=DEFAULT_STATS_WINDOW),
+        web_interface_fallback: bool = True,
     ) -> None:
         """Create a client.
 
@@ -94,7 +96,9 @@ class WebControlPro:
         between two status requests, command_spacing the minimum pause in
         seconds between a command and the next status request, by default
         DEFAULT_COMMAND_SPACING. stats_window is the time that the recent
-        success rate of the statistics looks back.
+        success rate of the statistics looks back. web_interface_fallback asks
+        a slat drive once over the interface of the web page of the hub when
+        its status is answered with radio busy.
         """
         self.stale_warning_after = stale_warning_after
         self.stats_window = stats_window
@@ -107,6 +111,13 @@ class WebControlPro:
             DEFAULT_COMMAND_SPACING if command_spacing is None else command_spacing
         )
         self._command_last = time.monotonic() - self.command_spacing
+        # When each movement started by a command is over, by destination and
+        # action. The hub handles one radio job at a time, a status request
+        # to any device can cost a command that the drives still need.
+        self._movements: dict[tuple[int, int], float] = {}
+        # Pause of the waiting status request.
+        self._status_pause: asyncio.Task[None] | None = None
+        self._web_interface = WebInterface(self) if web_interface_fallback else None
         self._host = host
         self._control = f"http://{host}/commonCommand"
         self._session = session
@@ -193,42 +204,101 @@ class WebControlPro:
         every wait and before the request; if it returns True, the request is
         not sent and None is returned.
         """
+
+        async def send() -> Any:
+            return await self._exchange(
+                WMS_WebControl_pro_API_command_getStatus,
+                destinations=[destinationId],
+            )
+
+        return await self._in_turn(
+            send, destinationId, self.request_spacing, sending, skip
+        )
+
+    async def _getWebStatus(
+        self,
+        destinationId: int,
+        sending: Callable[[], None],
+        skip: Callable[[], bool],
+    ) -> tuple[WebStatus, float] | None:
+        """Return the status read over the web interface like _getStatus.
+
+        None also if the web interface is switched off or has no status.
+        """
+        if self._web_interface is None:
+            return None
+        return await self._web_interface.status(destinationId, sending, skip)
+
+    async def _in_turn[T](
+        self,
+        send: Callable[[], Awaitable[T]],
+        destinationId: int,
+        spacing: float,
+        sending: Callable[[], None] | None,
+        skip: Callable[[], bool] | None,
+    ) -> tuple[T, float] | None:
+        """Run send once the hub is free for a status request, see _getStatus.
+
+        spacing is the pause in seconds after the last status request.
+        """
         async with self._status_lock:
             # Commands run while the request waits, so check again each time.
             while True:
                 if skip is not None and skip():
                     return None
-                if (wait := self._status_wait()) > 0:
+                if (wait := self._status_wait(spacing)) > 0:
                     _LOGGER.debug(
                         "Status request for %s waits %.2f s", destinationId, wait
                     )
                     # Outside _common_lock, commands do not wait for the spacing.
-                    await asyncio.sleep(wait)
+                    pause = asyncio.create_task(asyncio.sleep(wait))
+                    self._status_pause = pause
+                    try:
+                        await asyncio.wait((pause,))
+                    finally:
+                        pause.cancel()
                     continue
                 async with self._common_lock:
                     # A command can have run or arrived during the wait for the lock.
-                    if (skip is not None and skip()) or self._status_wait() > 0:
+                    if (skip is not None and skip()) or self._status_wait(spacing) > 0:
                         continue
                     if sending is not None:
                         sending()
                     # The waiting is not part of the answer time.
                     started = time.monotonic()
                     try:
-                        answer = await self._exchange(
-                            WMS_WebControl_pro_API_command_getStatus,
-                            destinations=[destinationId],
-                        )
+                        answer = await send()
                     finally:
                         self._status_last = time.monotonic()
                     return answer, self._status_last - started
 
-    def _status_wait(self) -> float:
+    def _status_wait(self, spacing: float) -> float:
         """Return the seconds until a status request may be sent."""
         now = time.monotonic()
         return max(
-            self.request_spacing - (now - self._status_last),
+            spacing - (now - self._status_last),
             self.command_spacing - (now - self._command_last),
+            max(self._movements.values(), default=now) - now,
         )
+
+    def _start_movement(self, dest_id: int, action_id: int, duration: float) -> None:
+        """Hold back all status requests while a command moves a device."""
+        now = time.monotonic()
+        self._movements = {k: end for k, end in self._movements.items() if end > now}
+        self._movements[dest_id, action_id] = now + duration
+        self._end_status_pause()
+
+    def _end_status_pause(self) -> None:
+        """Let the waiting status request check again whether it may be sent."""
+        if self._status_pause is not None:
+            self._status_pause.cancel()
+
+    def _stop_movements(self, dest_id: int) -> None:
+        """Forget the movements of a destination that was stopped."""
+        self._movements = {
+            key: end for key, end in self._movements.items() if key[0] != dest_id
+        }
+        self._end_status_pause()
 
     async def _action(
         self,
@@ -306,6 +376,8 @@ class WebControlPro:
         self._dests = dests
         self._rooms = rooms
         self._scenes = scenes
+        if self._web_interface is not None and dests.keys() != known.keys():
+            self._web_interface.forget_drives()
         for dest_id, dest_actions in actions.items():
             dests[dest_id]._update_limits(dest_actions)
         return ConfigChanges(
@@ -333,6 +405,7 @@ class WebControlPro:
             "dests": {k: v.diag() for k, v in self._dests.items()},
             "rooms": {k: v.diag() for k, v in self._rooms.items()},
             "scenes": {k: v.diag() for k, v in self._scenes.items()},
+            "web_interface": self._web_interface and self._web_interface.diag(),
         }
 
     @property
@@ -354,6 +427,16 @@ class WebControlPro:
     def stats(self) -> RefreshStats:
         """Return the refresh counters of all destinations together."""
         return RefreshStats.combined(dest.stats for dest in self._dests.values())
+
+    @property
+    def web_interface_problem(self) -> str | None:
+        """Return why the status over the web interface does not work any more.
+
+        None while it works, was not needed yet or is switched off. The hub
+        answered before each of these requests, so a hub that is offline or a
+        drive that does not answer is no such problem.
+        """
+        return self._web_interface.problem if self._web_interface else None
 
     @property
     def rooms(self) -> Mapping[int, Room]:

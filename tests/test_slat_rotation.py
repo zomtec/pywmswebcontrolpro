@@ -125,8 +125,12 @@ async def test_rotation_after_a_busy_status_shows_the_sent_rotation(
 
 
 async def test_measured_rotation_replaces_the_assumed_one(
-    control: WebControlPro, slats: SlatRotation, gateway: FakeGateway
+    control: WebControlPro,
+    slats: SlatRotation,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("pywmswebcontrolpro.slat_rotation.SETTLE_AFTER_ROTATION", 0)
     await slats.set_rotation(20)
     gateway.status_answers.append(
         {

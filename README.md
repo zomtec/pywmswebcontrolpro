@@ -139,6 +139,57 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
 `WebControlPro(request_spacing=...)` sets the minimum pause between two status requests
 to the hub (default 0.5 seconds).
 
+### No status while a drive moves
+
+The hub handles one radio job at a time. A status request during a drive is mostly
+answered with radio busy, and a command that meets a running request can get lost
+although the hub accepts it. The library calculates the movement itself, so it sends no
+status request to any destination while a device moves:
+
+- A `refresh()` waits until the delay that the last command returned is over, for the
+  destination that moves and for all others. Without a travel time this is the delay
+  for a drive of unknown duration (120 seconds), the same after `Scene.execute()`. The
+  request waits like it does for the spacing, all rules above apply.
+- `Cover.stop()` ends the wait for the drives of its destination.
+- Commands do not wait, and `WebControlPro.refresh()` and `ping()` neither, the hub
+  answers them without the radio.
+- A drive that the library did not start, for example from a wall transmitter, is not
+  known and holds nothing back. The same is true for a raw `Action.prep()` command.
+
+### Status over the web interface after radio busy
+
+The web page in the hub reads the status over an interface of its own, `/postMessage`.
+In measurements on one hub with 8 drives (firmware 12J) it answered 39 of 40 requests,
+the API 21 of 40. For the four drives that are reached through another device the
+difference was 19 of 20 against 1 of 20.
+
+When the status of a slat drive is answered with radio busy (after the `retries`), the
+library asks once over this interface, 1.5 seconds later (`WEB_INTERFACE_SPACING`). It
+only reads, commands always use the API. The result is then `ok` instead of `busy` and
+`RefreshStats.web_interface` counts it. Such a request takes up to 9 seconds, a command
+waits for it. A command that arrives before it is sent skips it. It has these limits:
+
+- Only slat drives, the values of other devices have not been examined.
+- Only the percentage and the rotation. `drivingCause`, `blocking`, `heartbeat_error`
+  and `Destination.status` keep the values of the last answer of the API.
+- A destination with several drives gets the values of its first drive, as on the web
+  page.
+- The interface is not documented, a new firmware can change or remove it.
+
+`WebControlPro.web_interface_problem` is `None` or tells why the interface does not work
+any more: three requests in a row (`MAX_FAILURES`) were rejected, not answered or not
+understood. A drive that does not answer is no such problem. The next request that works
+clears it. `WebControlPro(web_interface_fallback=False)` switches the interface off.
+
+The bodies are JSON combined with a mask, a list of numbers in a script of the web page.
+The library contains no mask, it reads the one of the hub from there when it needs it
+for the first time (about 25 seconds, commands do not wait for it) and keeps it in
+memory. When a request fails and the mask does not fit any more, for example after a
+new firmware, it is read again and the request repeated. Only if that does not help
+either, the request counts as failed. The tables of the hub that assign a serial number
+to each destination are read once and again after a change; if their names do not match
+the configuration of the API, the interface is not used.
+
 Failed refreshes are counted per destination (`Destination.stats`, also part of
 `diag()`) instead of being logged. `RefreshStats.success_rate` is the share of
 refreshes with data in percent, `RefreshStats.last_ok` the time of the last one, and
@@ -155,6 +206,8 @@ The statistics also tell:
 - `RefreshStats.recent_success_rate`: the share of refreshes with data within the last
   `stats_window` (`WebControlPro(stats_window=...)`, default 24 hours), `None` without
   a refresh in that time.
+- `RefreshStats.web_interface`: how many of the refreshes with data got it over the web
+  interface.
 - `RefreshStats.causes`: the results counted for each cause.
   `Destination.refresh(cause=RefreshCause.SCHEDULED)` marks a regular request, the
   default `RefreshCause.COMMAND` one that follows a command.
