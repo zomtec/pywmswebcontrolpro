@@ -613,25 +613,6 @@ async def test_mask_is_not_in_the_diagnostics(
     assert "key" not in control.diag()["web_interface"]
 
 
-async def test_missed_drive_seen_over_the_web_interface_has_no_driving_cause(
-    blind: Destination, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The last known cause belongs to an older status."""
-    monkeypatch.setattr(blind._control, "_start_movement", lambda *_: None)
-    cover = blind.cover(WMS_WebControl_pro_API_actionDescription.SlatDrive)
-    known = slat_status(100, 75)
-    known["details"][0]["data"]["drivingCause"] = 1
-    gateway.status_answers = [known, STATUS_BUSY]
-    gateway.web_answers = [CLOSED]
-    await blind.refresh()
-
-    await cover.move(0)
-    await blind.refresh()
-
-    (missed,) = cover.drive_stats.missed_drives
-    assert missed.driving_cause is None
-
-
 async def test_rotation_limits_are_read_and_stored(
     restart: Callable[[], Awaitable[WebControlPro]],
     make_control: Callable[..., WebControlPro],

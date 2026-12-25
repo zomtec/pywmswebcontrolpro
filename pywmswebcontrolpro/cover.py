@@ -13,7 +13,6 @@ destination stops both.
 """
 
 import logging
-from dataclasses import replace
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
@@ -21,15 +20,12 @@ from .action import Action, ActionList
 from .const import (
     WMS_WebControl_pro_API_actionDescription,
     WMS_WebControl_pro_API_actionType,
-    WMS_WebControl_pro_API_drivingCause,
     WMS_WebControl_pro_API_responseType,
 )
-from .drive_check import DriveCheck, DriveStats, PendingDrive
 from .settings import TravelDirection
 from .travel import (
     CoverModel,
     Measurement,
-    PositionSource,
     checked_rotation,
     clamp_percent,
     round_half_up,
@@ -83,7 +79,6 @@ class Cover:
         self._sent_drive: tuple[float, float] | None = None
         # The rotation the user sent and the end of its turn in the model.
         self._sent_rotation: tuple[int, float] | None = None
-        self._check = DriveCheck(has_slats=rotation is not None)
 
     def __str__(self) -> str:
         """Return the destination and the drive for logs."""
@@ -120,11 +115,6 @@ class Cover:
         """
         return None if self._sent_drive is None else self._sent_drive[0]
 
-    @property
-    def drive_stats(self) -> DriveStats:
-        """Return a snapshot of how many drives reached their target."""
-        return replace(self._check.stats)
-
     def advance(self) -> bool:
         """Move the displayed percentage to now, True if a drive ended with it."""
         ended = self.model.advance(monotonic())
@@ -146,15 +136,8 @@ class Cover:
         await self.sync()
         return result
 
-    def _take_over(
-        self,
-        values: dict[int, dict[str, Any]],
-        driving_cause: WMS_WebControl_pro_API_drivingCause | None,
-    ) -> Measurement | None:
-        """Apply the values of a status by action id, None if it has none.
-
-        driving_cause is that of the same status, None if it has none.
-        """
+    def _take_over(self, values: dict[int, dict[str, Any]]) -> Measurement | None:
+        """Apply the values of a status by action id, None if it has none."""
         drive = values.get(self._drive.id)
         percentage = valid_percentage(drive.get("percentage")) if drive else None
         rotation = None
@@ -162,34 +145,7 @@ class Cover:
             rotation = valid_rotation(turn.get("rotation"))
         if percentage is None and rotation is None:
             return None
-        result = self._apply(percentage, rotation)
-        if result.applied and percentage is not None:
-            self._check_drive(percentage, rotation, driving_cause)
-        return result
-
-    def _check_drive(
-        self,
-        percentage: float,
-        rotation: int | None,
-        driving_cause: WMS_WebControl_pro_API_drivingCause | None,
-    ) -> None:
-        """Compare the last drive with the values measured after it."""
-        missed = self._check.measured(
-            percentage,
-            rotation,
-            self.model.settings.percentage_tolerance,
-            driving_cause,
-            monotonic(),
-        )
-        if missed is not None:
-            _LOGGER.warning(
-                "%s did not drive from %s to %s %%, measured %s %%, driving cause %s",
-                self,
-                missed.start,
-                missed.target,
-                percentage,
-                "unknown" if driving_cause is None else driving_cause.name,
-            )
+        return self._apply(percentage, rotation)
 
     def _apply(self, percentage: float | None, rotation: int | None) -> Measurement:
         result = self.model.apply_measurement(monotonic(), percentage, rotation)
@@ -276,8 +232,6 @@ class Cover:
             ):
                 _LOGGER.debug("%s: stop just sent, not sent again", self)
                 return self.model.settings.settle_after_stop
-            for cover in self._dest._covers.values():
-                cover._check.drop()
             self._dest._start_command()
             await action.prep()(
                 responseType=WMS_WebControl_pro_API_responseType.Detailed
@@ -306,7 +260,6 @@ class Cover:
         return {
             **self.model.snapshot(),
             "source": self.model.source.value if self.model.source else None,
-            "drives": self._check.stats.as_dict(),
         }
 
     def _restore(self, state: dict[str, Any]) -> None:
@@ -360,16 +313,8 @@ class Cover:
     async def _move(
         self, percentage: float, rotation: int | None, remember: bool
     ) -> float:
-        replaced = self._check.drop()
-        start, start_rotation = self.model.percentage, self.model.rotation
-        measured = self.model.source is PositionSource.MEASURED
         await self._send(percentage, rotation)
         now = monotonic()
-        if measured and start is not None:
-            self._check.start(PendingDrive(start, start_rotation, percentage, now))
-        elif replaced is not None and replaced.target == percentage:
-            # The same drive again, for example with a rotation.
-            self._check.start(replace(replaced, sent_at=now))
         delay = self.model.start_move(
             now,
             percentage,
@@ -400,7 +345,6 @@ class Cover:
             target = self.drive_target
             if target is not None and self._drive_running(monotonic()):
                 return await self._move(target, rotation, True)
-            self._check.drop()
             await self._send(None, rotation)
             now = monotonic()
             delay = self.model.set_rotation(now, rotation, **self._slats())
