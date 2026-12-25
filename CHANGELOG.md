@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- A slat drive that is asked over the web interface after a radio busy answer comes
+  before the waiting status requests to other destinations. Its values were held back
+  until all of them had been asked, for example after several drives at the same time.
+
 ## 1.1.0rc1
 
 Added:

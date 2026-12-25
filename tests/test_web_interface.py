@@ -356,6 +356,33 @@ async def test_requests_to_both_interfaces_take_turns(
     assert gateway.most_in_flight == 1
 
 
+@pytest.mark.parametrize("spacing", [0.01, 0.2])
+async def test_web_interface_comes_before_waiting_requests(
+    control: WebControlPro,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    spacing: float,
+) -> None:
+    """The next blind does not hold back the values of the one before."""
+    monkeypatch.setattr("pywmswebcontrolpro.web_interface.WEB_INTERFACE_SPACING", 0.05)
+    control.request_spacing = spacing
+    gateway.status_delay = 0.01
+    gateway.web_answers = [OPEN, OPEN]
+    gateway.status_answers = [STATUS_BUSY] * 3
+    blind = control.dests[SLAT_DEST_ID]
+    await blind.refresh()
+    sent_before = gateway.status_requests
+
+    first = asyncio.create_task(blind.refresh())
+    second = asyncio.create_task(control.dests[DEST_ID].refresh())
+    outcome = await first
+
+    assert outcome.result is RefreshResult.OK
+    assert gateway.status_requests == sent_before + 1
+    assert (await second).result is RefreshResult.BUSY
+    assert gateway.most_in_flight == 1
+
+
 NEW_MASK = bytes(range(250, 3, -3)) * 4
 
 
