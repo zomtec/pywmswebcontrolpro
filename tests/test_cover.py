@@ -6,13 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from aiohttp import ClientError
 
 from pywmswebcontrolpro.const import (
     WMS_WebControl_pro_API_actionDescription as ACTION_DESC,
     WMS_WebControl_pro_API_actionType,
 )
 from pywmswebcontrolpro.cover import Cover
-from pywmswebcontrolpro.destination import FOLLOW_UP_DELAY
+from pywmswebcontrolpro.destination import FOLLOW_UP_DELAY, UNCONFIRMED_FOLLOW_UP_DELAY
 from pywmswebcontrolpro.exceptions import WebControlProCommandError
 from pywmswebcontrolpro.refresh import ERROR_RADIO_BUSY, RefreshResult
 from pywmswebcontrolpro.settings import TravelDirection
@@ -942,6 +943,52 @@ async def test_command_starts_a_new_series_of_follow_ups(
     gateway.status_answers.append(slat_status(60, 75))
 
     assert (await dest.refresh()).follow_up == FOLLOW_UP_DELAY
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(lambda cover: cover.stop(), id="stop"),
+        pytest.param(lambda cover: cover.move(100), id="move"),
+    ],
+)
+@pytest.mark.parametrize(
+    "failure", [STATUS_BUSY, {}, ClientError()], ids=["busy", "empty", "error"]
+)
+async def test_missing_confirmation_is_asked_for_once_more(
+    cover: Cover,
+    control: WebControlPro,
+    gateway: FakeGateway,
+    command: Callable[[Cover], Awaitable[float]],
+    clock: Clock,
+    failure: dict[str, Any] | Exception,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(control, "_start_movement", lambda *_: None)
+    dest = control.dests[SLAT_DEST_ID]
+    gateway.status_answers = [failure] * 5
+
+    before = (await dest.refresh()).follow_up
+    await command(cover)
+    first = [(await dest.refresh()).follow_up for _ in range(2)]
+    clock.now += 5
+    await command(cover)
+    second = (await dest.refresh()).follow_up
+
+    assert before is None
+    assert first == [UNCONFIRMED_FOLLOW_UP_DELAY, None]
+    assert second == UNCONFIRMED_FOLLOW_UP_DELAY
+
+
+async def test_confirmed_command_is_not_asked_for_again(
+    cover: Cover, control: WebControlPro, gateway: FakeGateway
+) -> None:
+    """A later failure belongs to a regular request."""
+    dest = control.dests[SLAT_DEST_ID]
+    await cover.stop()
+    gateway.status_answers = [slat_status(100, 75), STATUS_BUSY]
+
+    assert [(await dest.refresh()).follow_up for _ in range(2)] == [None, None]
 
 
 async def test_status_requested_during_a_command_is_not_taken_over(
