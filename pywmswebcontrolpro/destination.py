@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -41,6 +41,7 @@ __all__ = [
     "FAULT_FOLLOW_UP_DELAYS",
     "FOLLOW_UP_DELAY",
     "MAX_FOLLOW_UPS",
+    "UNCONFIRMED_FOLLOW_UP_DELAY",
     "Destination",
 ]
 
@@ -52,6 +53,11 @@ DEFAULT_REFRESH_RETRIES = 0
 # after this delay until two results match, at most MAX_FOLLOW_UPS times.
 FOLLOW_UP_DELAY = 30.0
 MAX_FOLLOW_UPS = 3
+
+# A status after a cover command that brought no data is requested once more. In
+# measurements the hub answered again after 15 seconds, the next regular request
+# can be half an hour away.
+UNCONFIRMED_FOLLOW_UP_DELAY = 60.0
 
 # A reported fault is checked sooner than by the regular requests, but only a
 # few times as radio time is scarce.
@@ -69,6 +75,11 @@ _DRIVES = (
 _LOGGER = logging.getLogger(__name__)
 
 
+def _earliest(delays: Iterable[float | None]) -> float | None:
+    """Return the shortest delay, None without one."""
+    return min((delay for delay in delays if delay is not None), default=None)
+
+
 @dataclass
 class _StatusRequest:
     """One status request and the callers of refresh that await it."""
@@ -78,6 +89,8 @@ class _StatusRequest:
     at_hub: bool = False
     # Set once every caller cancelled, a busy answer is not retried then.
     abandoned: bool = False
+    # The answer came over the web interface, which has no driving cause.
+    web: bool = False
     task: asyncio.Task[RefreshOutcome] = field(init=False)
 
 
@@ -117,6 +130,8 @@ class Destination:
         self._commands = 0
         self._follow_ups = 0
         self._fault_follow_ups = 0
+        # The status after the last cover command may still be asked once more.
+        self._confirm = False
         # A status request that waits for the other requests. A refresh
         # meanwhile joins it, its answer is newer than the call.
         self._waiting: _StatusRequest | None = None
@@ -358,23 +373,24 @@ class Destination:
         self._record(result, cause, duration)
         if result is not RefreshResult.OK:
             self._follow_ups = 0
+            delays: tuple[float | None, ...] = ()
             # After a command its own request goes on with the checks.
-            outcome = RefreshOutcome(
-                result,
-                follow_up=self._fault_follow_up()
-                if self._commands == commands
-                else None,
-            )
+            if self._commands == commands:
+                delays = (self._unconfirmed_follow_up(), self._fault_follow_up())
+            outcome = RefreshOutcome(result, follow_up=_earliest(delays))
         elif self._commands != commands:
             outcome = RefreshOutcome(result, values, outdated=True)
         else:
-            measurements = self._take_over(values)
+            self._confirm = False
+            measurements = self._take_over(
+                values, None if request.web else self._drivingCause
+            )
             delays = (self._follow_up(measurements), self._fault_follow_up())
             outcome = RefreshOutcome(
                 result,
                 values,
                 MappingProxyType(measurements),
-                follow_up=min((d for d in delays if d is not None), default=None),
+                follow_up=_earliest(delays),
             )
         _LOGGER.debug(
             "Status of %s (%s), %s: %s %s, %s",
@@ -391,9 +407,13 @@ class Destination:
             await self.sync()
         return outcome
 
-    def _start_command(self) -> None:
-        """Count a command of a facade, it starts a new series of follow-ups."""
+    def _start_command(self, *, confirm: bool = False) -> None:
+        """Count a command of a facade, it starts a new series of follow-ups.
+
+        With confirm a status without data after it is requested once more.
+        """
         self._commands += 1
+        self._confirm = confirm
         self._follow_ups = 0
         # A waiting request is skipped, a refresh after the command sends its own.
         self._waiting = None
@@ -440,13 +460,17 @@ class Destination:
                 raise
             return task.result()
 
-    def _take_over(self, values: dict[int, dict[str, Any]]) -> dict[int, Measurement]:
+    def _take_over(
+        self,
+        values: dict[int, dict[str, Any]],
+        driving_cause: WMS_WebControl_pro_API_drivingCause | None,
+    ) -> dict[int, Measurement]:
         """Hand the values to the actions and the drives, by drive action id."""
         for action_id, value in values.items():
             self._actions[action_id]._update_params(value)
         measurements: dict[int, Measurement] = {}
         for drive_id, cover in self._covers.items():
-            if (measurement := cover._take_over(values)) is not None:
+            if (measurement := cover._take_over(values, driving_cause)) is not None:
                 measurements[drive_id] = measurement
         return measurements
 
@@ -463,6 +487,13 @@ class Destination:
         if applied or not measurements:
             self._follow_ups = 0
         return None
+
+    def _unconfirmed_follow_up(self) -> float | None:
+        """Return the delay to ask once more for the result of a cover command."""
+        if not self._confirm:
+            return None
+        self._confirm = False
+        return UNCONFIRMED_FOLLOW_UP_DELAY
 
     def _fault_follow_up(self) -> float | None:
         """Return the delay to check a reported fault again, None to leave it."""
@@ -570,6 +601,7 @@ class Destination:
         if not values:
             return None
         self._stats.web_interface += 1
+        request.web = True
         return values, duration
 
     def _apply_status(self, status: dict[str, Any]) -> dict[int, dict[str, Any]] | None:

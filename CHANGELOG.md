@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0rc2
+
+Added:
+
+- A status request after a command of a `Cover` that brings no data asks for another one:
+  `RefreshOutcome.follow_up` is then 60 seconds (`UNCONFIRMED_FOLLOW_UP_DELAY`), once for
+  each command.
+- `Cover.drive_stats` counts how many drives reached their target and after how many the
+  status shows that nothing has moved, neither the percentage nor the slats. Such a
+  drive is logged as a warning and listed in `diag()`. It is not sent again. It was part
+  of 1.3.0rc1 but not of 1.2.0.
+
 ## 1.2.0
 
 Added:

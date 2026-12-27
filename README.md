@@ -107,6 +107,9 @@ the facades (`Cover`, `Light`, `Load`, `SlatRotation`) and plans the next reques
   The count belongs to the destination: an awning and its valance are asked again
   together. A command to the destination, a failed request or a matching result starts
   a new series.
+- If the first request after a command of a `Cover` brings no data, for example with
+  radio busy, `follow_up` is `UNCONFIRMED_FOLLOW_UP_DELAY` (60 seconds). This happens
+  once for each command, then it is left to the regular requests.
 - `Destination.blocking` and `Destination.heartbeat_error` are what the last status
   reported, `Destination.fault` is `True` while one of them is set; each is `None` before
   it was reported. A fault does not block commands, and only a status clears it. While
@@ -216,6 +219,24 @@ The statistics also tell:
 - `RefreshStats.causes`: the results counted for each cause.
   `Destination.refresh(cause=RefreshCause.SCHEDULED)` marks a regular request, the
   default `RefreshCause.COMMAND` one that follows a command.
+
+### Drives that were not executed
+
+The hub accepts a drive without knowing whether the motor received it. The library
+compares each drive of a cover with the next status and only counts the result, it does
+not send the drive again. `Cover.drive_stats` has the counters since the start:
+
+- `reached`: the cover is at the target.
+- `missed`: nothing has moved, neither the percentage nor the rotation of the slats,
+  which turn first when a drive starts. A warning is logged, `missed_drives` holds the
+  last 20 with the `drivingCause` of the status.
+- `other`: everything else, for example a drive that was stopped with a wall
+  transmitter.
+
+A drive is checked if it started from a measured position, goes over 10 % or more and a
+status follows within five minutes without another command or scene between. A wind
+alarm that blocks the drive also counts as `missed`. So does a cover that was moved back
+to its start exactly, for example with a wall transmitter.
 
 ## Errors
 
