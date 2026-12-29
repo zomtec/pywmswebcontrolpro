@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0rc3
 
 Changed:
 
@@ -8,7 +8,11 @@ Changed:
   the results within `stats_window` are stored in `stats.json` of each destination.
   All other values still start again: `ok`, `busy`, `empty`, `error`, `web_interface`,
   `causes`, `success_rate`, `last_ok`, `last_result` and `last_duration` of
-  `RefreshStats`, and `Cover.drive_stats`.
+  `RefreshStats`.
+- `Cover.drive_stats` goes on after a restart as well and only counts the drives of the
+  last 30 days (`DRIVE_STATS_WINDOW`): `reached`, `missed`, `other` and `missed_drives`.
+  The counters can therefore fall. With a `persist` directory the drives are stored in
+  `drives.json` of each destination.
 
 ## 1.3.0rc2
 

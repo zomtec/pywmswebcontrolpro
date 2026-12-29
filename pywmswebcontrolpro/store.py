@@ -16,6 +16,7 @@ import aiofiles
 from aiofiles.os import path as aio_path
 
 __all__ = [
+    "DRIVES_FILE",
     "SETTINGS_FILE",
     "STATE_FILE",
     "STATS_FILE",
@@ -30,6 +31,7 @@ STORE_VERSION = 1
 SETTINGS_FILE = "settings.json"
 STATE_FILE = "state.json"
 STATS_FILE = "stats.json"
+DRIVES_FILE = "drives.json"
 WEB_INTERFACE_FILE = "web_interface.json"
 
 type _Entries = dict[str, dict[str, Any]]
@@ -172,12 +174,13 @@ class _DestinationData:
         self.settings = _Document(directory / SETTINGS_FILE if directory else None)
         self.state = _Document(directory / STATE_FILE if directory else None)
         self.recent = _RecentResults(directory / STATS_FILE if directory else None)
+        self.drives = _Document(directory / DRIVES_FILE if directory else None)
         self.loaded = False
 
     @property
-    def documents(self) -> tuple[_Document, _Document, _RecentResults]:
-        """Return the settings, the state and the recent refresh results."""
-        return (self.settings, self.state, self.recent)
+    def documents(self) -> tuple[_Document | _RecentResults, ...]:
+        """Return the settings, the state and the results of refreshes and drives."""
+        return (self.settings, self.state, self.recent, self.drives)
 
 
 class HubStore:
@@ -187,11 +190,12 @@ class HubStore:
     directory. The settings, which change rarely and cannot be measured again,
     and the last known state, which changes with every drive, are kept in two
     files of it, the recent refresh results, which change with every refresh, in
-    a third. They are read once. An action hands its data over and reads
-    what was stored, only data that differs from the defaults gets an entry
-    and only a destination with entries has a file. Writes are serialized and
-    replace a file atomically. A file that cannot be read or written is logged
-    and does not raise. Without a directory nothing is stored.
+    a third and the results of the drives in a fourth. They are read once. An
+    action hands its data over and reads what was stored, only data that
+    differs from the defaults gets an entry and only a destination with entries
+    has a file. Writes are serialized and replace a file atomically. A file
+    that cannot be read or written is logged and does not raise. Without a
+    directory nothing is stored.
 
     The key of the web interface belongs to the hub, it has a file of its own
     in the given directory.
@@ -237,6 +241,14 @@ class HubStore:
     def set_state(self, dest_id: int, action_id: int, state: dict[str, Any]) -> None:
         """Take over the state of an action for the next write."""
         self._destination(dest_id).state.put(action_id, state)
+
+    def drives(self, dest_id: int, action_id: int) -> dict[str, Any]:
+        """Return the stored drive results of an action, empty if there are none."""
+        return self._destination(dest_id).drives.get(action_id)
+
+    def set_drives(self, dest_id: int, action_id: int, drives: dict[str, Any]) -> None:
+        """Take over the drive results of an action for the next write."""
+        self._destination(dest_id).drives.put(action_id, drives)
 
     def recent_results(self, dest_id: int) -> list[tuple[float, bool]]:
         """Return the stored refresh results, by Unix timestamp."""
