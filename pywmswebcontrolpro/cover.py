@@ -84,6 +84,7 @@ class Cover:
         # The rotation the user sent and the end of its turn in the model.
         self._sent_rotation: tuple[int, float] | None = None
         self._check = DriveCheck(has_slats=rotation is not None)
+        self._restore_drives()
 
     def __str__(self) -> str:
         """Return the destination and the drive for logs."""
@@ -122,8 +123,11 @@ class Cover:
 
     @property
     def drive_stats(self) -> DriveStats:
-        """Return a snapshot of how many drives reached their target."""
-        return replace(self._check.stats)
+        """Return how many of the recent drives reached their target.
+
+        Drives within DRIVE_STATS_WINDOW count, also those before a restart.
+        """
+        return self._check.stats
 
     def advance(self) -> bool:
         """Move the displayed percentage to now, True if a drive ended with it."""
@@ -181,6 +185,7 @@ class Cover:
             driving_cause,
             monotonic(),
         )
+        self._store.set_drives(self._dest.id, self._drive.id, self._check.stored())
         if missed is not None:
             _LOGGER.warning(
                 "%s did not drive from %s to %s %%, measured %s %%, driving cause %s",
@@ -316,6 +321,14 @@ class Cover:
             valid_percentage(state.get("target_percentage")),
             valid_rotation(state.get("target_rotation")),
         )
+
+    def _restore_drives(self) -> None:
+        if not (stored := self._store.drives(self._dest.id, self._drive.id)):
+            return
+        try:
+            self._check.restore(stored)
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("%s: ignoring unusable stored drives: %r", self, err)
 
     def _publish(self) -> None:
         """Hand the state of the model to the store."""

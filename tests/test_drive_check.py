@@ -1,7 +1,10 @@
 """Tests that a drive that was not executed is noticed and counted."""
 
+import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,14 +14,20 @@ from pywmswebcontrolpro.const import (
     WMS_WebControl_pro_API_drivingCause,
 )
 from pywmswebcontrolpro.cover import Cover
-from pywmswebcontrolpro.drive_check import DriveCheck, PendingDrive
+from pywmswebcontrolpro.drive_check import (
+    DRIVE_STATS_WINDOW,
+    DriveCheck,
+    PendingDrive,
+)
 from pywmswebcontrolpro.exceptions import WebControlProError
+from pywmswebcontrolpro.store import DRIVES_FILE
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import DEST_ID, STATUS_BUSY, FakeGateway, status_ok
 from .test_cover import CONFIG, SLAT_DEST_ID, Clock, commands, slat_status
 
 SCENE_ID = 5
+WINDOW = DRIVE_STATS_WINDOW.total_seconds()
 
 
 @pytest.fixture
@@ -234,3 +243,158 @@ def test_only_the_last_missed_drives_are_kept() -> None:
     drives = check.stats.missed_drives
     assert check.stats.missed == 25
     assert [drive.start for drive in drives] == list(range(5, 25))
+
+
+@pytest.fixture
+def start_control(
+    make_control: Callable[..., WebControlPro], gateway: FakeGateway, tmp_path: Path
+) -> Callable[[], Awaitable[WebControlPro]]:
+    """Return a function that starts a client with the same stored data."""
+    gateway.config = CONFIG
+
+    async def start() -> WebControlPro:
+        control = make_control(persist=str(tmp_path))
+        await control.refresh()
+        control._start_movement = lambda *_: None
+        return control
+
+    return start
+
+
+@pytest.fixture
+def wall_clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    """Return the Unix time that the drives are counted with."""
+    wall_clock = Clock()
+    wall_clock.now = 1_800_000_000.0
+    monkeypatch.setattr("pywmswebcontrolpro.drive_check.time", wall_clock)
+    return wall_clock
+
+
+async def drive(cover: Cover, gateway: FakeGateway, percentage: float) -> None:
+    """Close the open cover and answer with the given percentage."""
+    await cover.apply_measurement(0, -75)
+    await cover.move(100)
+    await measure(cover, gateway, slat_status(percentage, -75))
+
+
+@pytest.mark.usefixtures("clock")
+async def test_drives_are_counted_on_after_a_restart(
+    start_control: Callable[[], Awaitable[WebControlPro]], gateway: FakeGateway
+) -> None:
+    control = await start_control()
+    cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
+    for percentage in (100, 50, 0):
+        await drive(cover, gateway, percentage)
+    await measure(cover, gateway, slat_status(100, 75))
+
+    control = await start_control()
+    restarted = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
+
+    assert counts(restarted) == (1, 1, 1)
+    assert restarted.drive_stats == cover.drive_stats
+    assert restarted.drive_stats.missed_drives[0].later == 100
+
+    await drive(restarted, gateway, 0)
+
+    assert counts(restarted) == (1, 2, 1)
+    assert len(restarted.drive_stats.missed_drives) == 2
+
+
+@pytest.mark.usefixtures("clock")
+async def test_only_a_checked_drive_writes_the_drives(
+    start_control: Callable[[], Awaitable[WebControlPro]],
+    gateway: FakeGateway,
+    tmp_path: Path,
+) -> None:
+    control = await start_control()
+    cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
+    path = tmp_path / str(SLAT_DEST_ID) / DRIVES_FILE
+
+    await measure(cover, gateway, slat_status(0, -75))
+    assert not path.exists()
+
+    await drive(cover, gateway, 100)
+    path.unlink()
+    await measure(cover, gateway, slat_status(100, 75))
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    ("later", "expected"),
+    [
+        pytest.param(WINDOW - 1, (0, 1, 0), id="within the window"),
+        pytest.param(WINDOW + 1, (0, 0, 0), id="too old"),
+        pytest.param(-1, (0, 0, 0), id="clock set back"),
+    ],
+)
+@pytest.mark.usefixtures("clock")
+async def test_only_drives_within_the_window_count(
+    start_control: Callable[[], Awaitable[WebControlPro]],
+    gateway: FakeGateway,
+    wall_clock: Clock,
+    later: float,
+    expected: tuple[int, int, int],
+) -> None:
+    """They drop out without another drive, also during a downtime."""
+    control = await start_control()
+    cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
+    await drive(cover, gateway, 0)
+
+    wall_clock.now += later
+    control = await start_control()
+    restarted = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
+
+    for counted in (cover, restarted):
+        assert counts(counted) == expected
+        assert len(counted.drive_stats.missed_drives) == expected[1]
+
+
+@pytest.mark.usefixtures("clock")
+async def test_old_drives_are_removed_from_the_file(
+    start_control: Callable[[], Awaitable[WebControlPro]],
+    gateway: FakeGateway,
+    wall_clock: Clock,
+    tmp_path: Path,
+) -> None:
+    control = await start_control()
+    cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
+    await drive(cover, gateway, 0)
+    wall_clock.now += WINDOW + 1
+    await drive(cover, gateway, 100)
+
+    data = json.loads((tmp_path / str(SLAT_DEST_ID) / DRIVES_FILE).read_text())
+    assert data["actions"][str(cover.drive.id)] == {
+        "results": [[int(wall_clock.now), "reached"]],
+        "missed_drives": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({"results": []}, id="no missed drives"),
+        pytest.param({"results": [1], "missed_drives": []}, id="no pair"),
+        pytest.param(
+            {"results": [[time.time(), "lost"]], "missed_drives": []},
+            id="unknown result",
+        ),
+        pytest.param({"results": [], "missed_drives": [{}]}, id="empty drive"),
+    ],
+)
+async def test_unusable_stored_drives_are_ignored(
+    start_control: Callable[[], Awaitable[WebControlPro]],
+    tmp_path: Path,
+    entry: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    control = await start_control()
+    drive_id = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive).drive.id
+    path = tmp_path / str(SLAT_DEST_ID) / DRIVES_FILE
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "actions": {str(drive_id): entry}}))
+
+    control = await start_control()
+
+    cover = control.dests[SLAT_DEST_ID].cover(ACTION_DESC.SlatDrive)
+    assert counts(cover) == (0, 0, 0)
+    assert "ignoring unusable stored drives" in caplog.text
