@@ -18,6 +18,7 @@ from aiofiles.os import path as aio_path
 __all__ = [
     "SETTINGS_FILE",
     "STATE_FILE",
+    "STATS_FILE",
     "STORE_VERSION",
     "WEB_INTERFACE_FILE",
     "HubStore",
@@ -28,6 +29,7 @@ _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 SETTINGS_FILE = "settings.json"
 STATE_FILE = "state.json"
+STATS_FILE = "stats.json"
 WEB_INTERFACE_FILE = "web_interface.json"
 
 type _Entries = dict[str, dict[str, Any]]
@@ -114,6 +116,11 @@ class _Document:
         else:
             del self.entries[str(action_id)]
 
+    async def load(self) -> None:
+        """Read the file."""
+        if self.path is not None:
+            self.entries = await _read(self.path)
+
     def store(self) -> None:
         """Write the file, a document without entries has no file."""
         if self.path is None:
@@ -125,18 +132,52 @@ class _Document:
         _write(self.path, content)
 
 
+class _RecentResults:
+    """Content of the file with the recent refresh results of a destination."""
+
+    def __init__(self, path: Path | None) -> None:
+        self.path = path
+        self.results: list[tuple[float, bool]] = []
+        self.dirty = False
+
+    def put(self, results: list[tuple[float, bool]]) -> None:
+        """Take over the results."""
+        self.results = results
+        self.dirty = True
+
+    async def load(self) -> None:
+        """Read the file."""
+        if self.path is None or (data := await _read_json(self.path)) is None:
+            return
+        if not isinstance(data, dict) or data.get("version") != STORE_VERSION:
+            _LOGGER.warning("Ignoring file %s with an unknown format", self.path)
+            return
+        try:
+            self.results = [(float(at), bool(ok)) for at, ok in data["recent"]]
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("Ignoring file %s without results: %r", self.path, err)
+
+    def store(self) -> None:
+        """Write the file."""
+        if self.path is None:
+            return
+        content = {"version": STORE_VERSION, "recent": self.results}
+        _write(self.path, json.dumps(content))
+
+
 class _DestinationData:
-    """Both documents of one destination."""
+    """The documents of one destination."""
 
     def __init__(self, directory: Path | None) -> None:
         self.settings = _Document(directory / SETTINGS_FILE if directory else None)
         self.state = _Document(directory / STATE_FILE if directory else None)
+        self.recent = _RecentResults(directory / STATS_FILE if directory else None)
         self.loaded = False
 
     @property
-    def documents(self) -> tuple[_Document, _Document]:
-        """Return the settings and the state."""
-        return (self.settings, self.state)
+    def documents(self) -> tuple[_Document, _Document, _RecentResults]:
+        """Return the settings, the state and the recent refresh results."""
+        return (self.settings, self.state, self.recent)
 
 
 class HubStore:
@@ -145,7 +186,8 @@ class HubStore:
     Each destination has a directory of its own, named by its id, in the given
     directory. The settings, which change rarely and cannot be measured again,
     and the last known state, which changes with every drive, are kept in two
-    files of it. They are read once. An action hands its data over and reads
+    files of it, the recent refresh results, which change with every refresh, in
+    a third. They are read once. An action hands its data over and reads
     what was stored, only data that differs from the defaults gets an entry
     and only a destination with entries has a file. Writes are serialized and
     replace a file atomically. A file that cannot be read or written is logged
@@ -175,8 +217,7 @@ class HubStore:
                 if destination.loaded:
                     continue
                 for document in destination.documents:
-                    if document.path is not None:
-                        document.entries = await _read(document.path)
+                    await document.load()
                 destination.loaded = True
 
     def settings(self, dest_id: int, action_id: int) -> dict[str, Any]:
@@ -196,6 +237,16 @@ class HubStore:
     def set_state(self, dest_id: int, action_id: int, state: dict[str, Any]) -> None:
         """Take over the state of an action for the next write."""
         self._destination(dest_id).state.put(action_id, state)
+
+    def recent_results(self, dest_id: int) -> list[tuple[float, bool]]:
+        """Return the stored refresh results, by Unix timestamp."""
+        return self._destination(dest_id).recent.results
+
+    def set_recent_results(
+        self, dest_id: int, results: list[tuple[float, bool]]
+    ) -> None:
+        """Take over the refresh results of a destination for the next write."""
+        self._destination(dest_id).recent.put(results)
 
     async def load_web_key(self) -> bytes:
         """Return the stored key of the web interface, empty without one."""

@@ -213,7 +213,8 @@ The statistics also tell:
   `WebControlPro.stats` does not have it.
 - `RefreshStats.recent_success_rate`: the share of refreshes with data within the last
   `stats_window` (`WebControlPro(stats_window=...)`, default 24 hours), `None` without
-  a refresh in that time.
+  a refresh in that time. With a `persist` directory these results are stored and
+  still count after a restart, all other statistics start again.
 - `RefreshStats.web_interface`: how many of the refreshes with data got it over the web
   interface.
 - `RefreshStats.causes`: the results counted for each cause.
@@ -276,11 +277,12 @@ cannot encrypt or authenticate the connection. Run the gateway in a trusted netw
 ## Settings, movement model and stored state
 
 The client keeps the data of the actions in the `persist` directory. Each destination
-has a directory of its own, named by its id, with two files:
+has a directory of its own, named by its id, with three files:
 
 ```
 <persist>/<destination id>/settings.json
 <persist>/<destination id>/state.json
+<persist>/<destination id>/stats.json
 <persist>/web_interface.json
 ```
 
@@ -292,11 +294,14 @@ has a directory of its own, named by its id, with two files:
   below). Only values that differ from the defaults are stored.
 - `state.json`: the last known percentage and rotation of a drive action and the
   target of a running drive.
+- `stats.json`: the time (Unix timestamp) and the success of each refresh within the
+  last `stats_window`, for `RefreshStats.recent_success_rate`. It is written after each
+  refresh.
 - `web_interface.json`: the key of the web interface of the hub, see "Status over the
   web interface after radio busy".
 
-The files of a destination have an entry for each of its actions, and only for data that
-differs from the defaults:
+The settings and the state of a destination have an entry for each of its actions, and
+only for data that differs from the defaults:
 
 ```json
 {"version": 1, "actions": {"0": {"settings": {"travel_time_open": 39.0, "travel_time_close": 39.0}}, "6": {"overwrites": {"minValue": -70}}}}
@@ -311,8 +316,8 @@ only reads and writes the files and is the only place that does. It reads the fi
 `WebControlPro.refresh()` creates it, an action has its stored data from then on.
 Writes are serialized and replace a file atomically, changes that arrive during a write
 are stored together with the next one. A drive only writes the `state.json` of its
-destination. Files of destinations that the hub does not report are not touched.
-Without a persist path nothing is stored.
+destination, a refresh its `stats.json` too. Files of destinations that the hub does
+not report are not touched. Without a persist path nothing is stored.
 
 `Cover.model` is the movement model of a cover (`CoverModel` in
 `pywmswebcontrolpro/travel.py`): `start_move`, `stop`, `set_rotation` and

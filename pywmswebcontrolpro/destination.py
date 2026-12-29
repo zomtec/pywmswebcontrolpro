@@ -121,6 +121,7 @@ class Destination:
         self._blocking = None
         self._status: dict[str, Any] = {}
         self._stats = RefreshStats(window=control.stats_window.total_seconds())
+        self._stats.restore_recent(control._store.recent_results(self._id))
         # The hub runs only the last command of a destination, its commands
         # are sent one after the other.
         self._command_lock = asyncio.Lock()
@@ -405,6 +406,8 @@ class Destination:
         )
         if outcome and not outcome.outdated:
             await self.sync()
+        else:
+            await self._control._store.flush()
         return outcome
 
     def _start_command(self, *, confirm: bool = False) -> None:
@@ -650,6 +653,7 @@ class Destination:
             cause=cause,
             duration=duration,
         )
+        self._control._store.set_recent_results(self._id, self._stats.recent_by_clock())
         if change is StaleChange.STALE:
             _LOGGER.warning(
                 "No status for %s (%s) for %s, last result: %s",

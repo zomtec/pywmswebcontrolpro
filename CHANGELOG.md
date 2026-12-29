@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- `RefreshStats.recent_success_rate` goes on after a restart: with a `persist` directory
+  the results within `stats_window` are stored in `stats.json` of each destination.
+
 ## 1.3.0rc2
 
 Added:
