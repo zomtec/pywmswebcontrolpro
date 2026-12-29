@@ -1,9 +1,11 @@
 """Tests for the status refresh of a destination."""
 
 import asyncio
+import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -18,7 +20,7 @@ from pywmswebcontrolpro.refresh import (
     RefreshStats,
     StaleChange,
 )
-from pywmswebcontrolpro.store import HubStore
+from pywmswebcontrolpro.store import STATE_FILE, STATS_FILE
 from pywmswebcontrolpro.webcontrol import WebControlPro
 
 from .conftest import (
@@ -63,33 +65,29 @@ async def test_single_request_result(
 
 
 @pytest.mark.parametrize(
-    ("answer", "flushes"),
+    ("answer", "files"),
     [
-        (status_ok(), 1),
-        (STATUS_BUSY, 0),
-        (STATUS_EMPTY, 0),
-        (TimeoutError(), 0),
+        (status_ok(), {STATE_FILE, STATS_FILE}),
+        (STATUS_BUSY, {STATS_FILE}),
+        (STATUS_EMPTY, {STATS_FILE}),
+        (TimeoutError(), {STATS_FILE}),
     ],
 )
-async def test_only_a_status_with_values_is_stored(
-    dest: Destination,
+async def test_only_a_status_with_values_stores_the_state(
+    make_control: Callable[..., WebControlPro],
     gateway: FakeGateway,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     answer: dict[str, Any] | Exception,
-    flushes: int,
+    files: set[str],
 ) -> None:
-    """A refresh writes nothing before the request and nothing without values."""
-    calls: list[None] = []
-
-    async def flush(self: HubStore) -> None:
-        calls.append(None)
-
-    monkeypatch.setattr(HubStore, "flush", flush)
+    """A refresh without values stores nothing but its result."""
+    control = make_control(persist=str(tmp_path))
+    await control.refresh()
     gateway.status_answers = [answer]
 
-    await dest.refresh()
+    await control.dests[DEST_ID].refresh()
 
-    assert len(calls) == flushes
+    assert {path.name for path in (tmp_path / str(DEST_ID)).iterdir()} == files
 
 
 async def test_default_does_not_retry_on_busy(
@@ -717,3 +715,91 @@ async def test_refresh_after_the_request_was_sent_sends_its_own(
     assert gateway.status_requests == 2
     assert first.values == {ACTION_ID: {"percentage": 10}}
     assert second.values == {ACTION_ID: {"percentage": 20}}
+
+
+async def test_recent_success_rate_goes_on_after_a_restart(
+    make_control: Callable[..., WebControlPro], gateway: FakeGateway, tmp_path: Path
+) -> None:
+    """The recent results are stored, also after a failure, the counters are not."""
+    control = make_control(persist=str(tmp_path))
+    await control.refresh()
+    gateway.status_answers = [status_ok(), status_ok(), status_ok(), STATUS_BUSY]
+    for _ in range(4):
+        await control.dests[DEST_ID].refresh()
+
+    restarted = make_control(persist=str(tmp_path))
+    await restarted.refresh()
+
+    assert restarted.dests[DEST_ID].stats.recent_success_rate == 75.0
+    assert restarted.stats.recent_success_rate == 75.0
+    assert restarted.stats.success_rate is None
+
+    gateway.status_answers = [STATUS_BUSY]
+    await restarted.dests[DEST_ID].refresh()
+
+    assert restarted.stats.recent_success_rate == 60.0
+
+
+async def test_results_older_than_the_window_are_not_restored(
+    make_control: Callable[..., WebControlPro], tmp_path: Path
+) -> None:
+    """After a long downtime only the results within the window count."""
+    now = time.time()
+    _store_results(tmp_path, [[now - 90000, False], [now - 80000, True]])
+    control = make_control(persist=str(tmp_path))
+
+    await control.refresh()
+
+    stats = control.dests[DEST_ID].stats
+    assert stats.recent_success_rate == 100.0
+    assert len(stats.recent) == 1
+
+
+async def test_results_of_the_future_leave_the_window_in_time(
+    make_control: Callable[..., WebControlPro], tmp_path: Path
+) -> None:
+    """After the clock was set back a stored result counts as a new one."""
+    _store_results(tmp_path, [[time.time() + 90000, True]])
+    control = make_control(persist=str(tmp_path))
+
+    await control.refresh()
+
+    ((at, ok),) = control.dests[DEST_ID].stats.recent
+    assert ok
+    assert at <= time.monotonic()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("[]", id="no_object"),
+        pytest.param('{"version": 2, "recent": []}', id="new_version"),
+        pytest.param('{"version": 1}', id="no_results"),
+        pytest.param('{"version": 1, "recent": [1]}', id="no_pair"),
+        pytest.param('{"version": 1, "recent": [["x", true]]}', id="no_time"),
+        pytest.param("{", id="no_json"),
+    ],
+)
+async def test_unusable_stored_results_are_ignored(
+    make_control: Callable[..., WebControlPro],
+    tmp_path: Path,
+    content: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A file that is not understood is logged and the statistics start empty."""
+    path = tmp_path / str(DEST_ID) / STATS_FILE
+    path.parent.mkdir()
+    path.write_text(content)
+    control = make_control(persist=str(tmp_path))
+
+    await control.refresh()
+
+    assert control.stats.recent_success_rate is None
+    assert str(path) in caplog.text
+
+
+def _store_results(persist: Path, results: list[list[float | bool]]) -> None:
+    """Write the file with the refresh results of the test destination."""
+    path = persist / str(DEST_ID) / STATS_FILE
+    path.parent.mkdir()
+    path.write_text(json.dumps({"version": 1, "recent": results}))

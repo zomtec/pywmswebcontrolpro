@@ -161,6 +161,22 @@ class RefreshStats:
         results = [ok for at, ok in self.recent if at >= start]
         return 100 * sum(results) / len(results) if results else None
 
+    def recent_by_clock(self) -> list[tuple[float, bool]]:
+        """Return the recent results with their time as a Unix timestamp.
+
+        The monotonic time of recent starts again with every boot.
+        """
+        offset = time.time() - time.monotonic()
+        return [(at + offset, ok) for at, ok in self.recent]
+
+    def restore_recent(self, results: Iterable[tuple[float, bool]]) -> None:
+        """Take over the results of recent_by_clock that are within the window."""
+        now = time.monotonic()
+        offset = time.time() - now
+        # A clock that was set back must not keep a result longer than the window.
+        restored = ((min(at - offset, now), ok) for at, ok in results)
+        self.recent = deque((at, ok) for at, ok in restored if at >= now - self.window)
+
     @classmethod
     def combined(cls, stats: Iterable[RefreshStats]) -> RefreshStats:
         """Return the sum of the counters and the latest refresh with data.

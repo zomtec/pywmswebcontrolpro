@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- `RefreshStats.recent_success_rate` goes on after a restart: with a `persist` directory
+  the results within `stats_window` are stored in `stats.json` of each destination.
+  All other values still start again: `ok`, `busy`, `empty`, `error`, `web_interface`,
+  `causes`, `success_rate`, `last_ok`, `last_result` and `last_duration` of
+  `RefreshStats`, and `Cover.drive_stats`.
+
 ## 1.3.0rc2
 
 Added:
